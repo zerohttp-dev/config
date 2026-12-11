@@ -2,11 +2,11 @@ package config
 
 import "testing"
 
-func mustGetValue[T Scalar](t *testing.T, l *Loader, key string) T {
+func mustGet[T Scalar](t *testing.T, l *Loader, key string) T {
 	t.Helper()
-	value, err := l.GetValue[T](key)
+	value, err := l.Get[T](key)
 	if err != nil {
-		t.Fatalf("GetValue[%T](%q): %v", value, key, err)
+		t.Fatalf("Get[%T](%q): %v", value, key, err)
 	}
 	return value
 }
@@ -29,11 +29,23 @@ func mustGetStringMap[T MapElement](t *testing.T, l *Loader, key string) map[str
 	return values
 }
 
-func mustGetStringSlice(t *testing.T, l *Loader, key string) []string {
+func mustBind[T Scalar](t *testing.T, l *Loader, flag, key string, def T, usage string) {
 	t.Helper()
-	values, err := l.GetStringSlice(key)
-	if err != nil {
-		t.Fatalf("GetStringSlice(%q): %v", key, err)
+	if err := l.Bind(flag, key, def, usage); err != nil {
+		t.Fatalf("Bind(%q, %q): %v", flag, key, err)
 	}
-	return values
+}
+
+func mustBindSlice[T SliceElement](t *testing.T, l *Loader, flag, key string, def []T, usage string) {
+	t.Helper()
+	if err := l.BindSlice(flag, key, def, usage); err != nil {
+		t.Fatalf("BindSlice(%q, %q): %v", flag, key, err)
+	}
+}
+
+func mustBindMap[T MapElement](t *testing.T, l *Loader, flag, key string, def map[string]T, usage string) {
+	t.Helper()
+	if err := l.BindMap(flag, key, def, usage); err != nil {
+		t.Fatalf("BindMap(%q, %q): %v", flag, key, err)
+	}
 }

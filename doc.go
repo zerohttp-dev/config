@@ -9,8 +9,12 @@
 // Register flags explicitly and read the effective values after Load:
 //
 //	loader := config.New("myservice")
-//	loader.Value("addr", "server.addr", ":8080", "HTTP listen address")
-//	loader.Value("metrics-enabled", "metrics.enabled", true, "enable Prometheus metrics")
+//	if err := loader.Bind("addr", "server.addr", ":8080", "HTTP listen address"); err != nil {
+//	    log.Fatal(err)
+//	}
+//	if err := loader.Bind("metrics-enabled", "metrics.enabled", true, "enable Prometheus metrics"); err != nil {
+//	    log.Fatal(err)
+//	}
 //
 //	// Application-specific flags share the same flag set and do not need a
 //	// config key.
@@ -23,7 +27,7 @@
 //	    log.Fatal(err)
 //	}
 //
-//	addr, err := loader.GetValue[string]("server.addr")
+//	addr, err := loader.Get[string]("server.addr")
 //	if err != nil {
 //	    log.Fatal(err)
 //	}
@@ -34,7 +38,8 @@
 // Load resolves every registered value once. It returns an error when a flag,
 // environment variable, or config file value cannot be converted to the
 // registered type without truncation; the getters report the same errors for
-// unregistered keys.
+// unregistered keys. Get returns ErrNotSet when a key has no effective value,
+// and Raw returns the undecoded value together with a set flag.
 //
 // Or derive the flags and defaults from a config struct:
 //
@@ -60,10 +65,16 @@
 //
 // Scalars, slices, and maps can also be registered and read generically:
 //
-//	loader.Value("port", "server.port", 8080, "HTTP port")
-//	loader.Slice("tags", "tags", []string{"a"}, "tags")
-//	loader.StringMap("labels", "labels", map[string]string{"env": "prod"}, "labels")
-//	port, err := loader.GetValue[int]("server.port")
+//	if err := loader.Bind("port", "server.port", 8080, "HTTP port"); err != nil {
+//	    log.Fatal(err)
+//	}
+//	if err := loader.BindSlice("tags", "tags", []string{"a"}, "tags"); err != nil {
+//	    log.Fatal(err)
+//	}
+//	if err := loader.BindMap("labels", "labels", map[string]string{"env": "prod"}, "labels"); err != nil {
+//	    log.Fatal(err)
+//	}
+//	port, err := loader.Get[int]("server.port")
 //	tags, err := loader.GetSlice[string]("tags")
 //	labels, err := loader.GetStringMap[string]("labels")
 //
@@ -74,7 +85,7 @@
 // skip a flag, and usage:"..." for help text. A skipped supported field keeps
 // its default, and flag:"-" on a nested struct skips flags for that whole
 // subtree. Explicit registrations can be mixed with Register, and an
-// explicitly registered key wins. Recursive struct types are rejected with an
+// explicitly registered key wins regardless of registration order. Recursive struct types are rejected with an
 // error.
 //
 // Environment variables use the upper-cased application name as a prefix and
@@ -90,7 +101,9 @@
 // or the config file rather than only from a default. Use it when a default
 // depends on other settings:
 //
-//	loader.Bool("dev-mode", "server.dev_mode", false, "enable dev mode")
+//	if err := loader.Bind("dev-mode", "server.dev_mode", false, "enable dev mode"); err != nil {
+//	    log.Fatal(err)
+//	}
 //	if err := loader.Load(); err != nil {
 //	    log.Fatal(err)
 //	}
@@ -103,7 +116,8 @@
 // /etc/myservice/, and $HOME/.config/myservice. Only the configured type is
 // searched, so a stray config.json cannot replace config.toml. For YAML,
 // config.yaml and config.yml are both accepted and config.yaml is preferred.
-// An explicit file must have one of the accepted extensions.
+// An explicit file with an unrecognized extension is rejected, while an
+// extensionless explicit file is read using the configured type.
 //
 // Alternatively, pass a flag set the application already built with
 // WithFlagSet.

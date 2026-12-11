@@ -149,12 +149,12 @@ func (l *Loader) registerField(field reflect.StructField, fv reflect.Value, key 
 		reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
 		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64,
 		reflect.Float32, reflect.Float64:
-		l.registerScalar(flag, key, fv.Interface(), usage, fv.Type())
+		return l.registerScalar(flag, key, fv.Interface(), usage, fv.Type(), false)
 	case reflect.Slice:
 		elem := fv.Type().Elem()
 		switch elem.Kind() {
 		case reflect.String, reflect.Bool, reflect.Int, reflect.Int32, reflect.Int64, reflect.Uint, reflect.Float32, reflect.Float64:
-			l.registerSlice(flag, key, fv.Interface(), usage, fv.Type())
+			return l.registerSlice(flag, key, fv.Interface(), usage, fv.Type(), false)
 		default:
 			l.setDefault(key, fv)
 		}
@@ -166,7 +166,7 @@ func (l *Loader) registerField(field reflect.StructField, fv reflect.Value, key 
 		elem := fv.Type().Elem()
 		switch elem.Kind() {
 		case reflect.String, reflect.Int, reflect.Int64:
-			l.registerMap(flag, key, fv.Interface(), usage, fv.Type())
+			return l.registerMap(flag, key, fv.Interface(), usage, fv.Type(), false)
 		default:
 			l.setDefault(key, fv)
 		}

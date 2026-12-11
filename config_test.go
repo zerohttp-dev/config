@@ -56,25 +56,25 @@ func TestDefaults(t *testing.T) {
 	isolate(t)
 
 	l := New("app", WithArgs())
-	l.String("addr", "server.addr", ":8080", "HTTP listen address")
-	l.Bool("metrics-enabled", "metrics.enabled", true, "enable metrics")
-	l.Int("port", "server.port", 8080, "port")
-	l.Duration("ttl", "cache.ttl", time.Minute, "cache TTL")
+	mustBind(t, l, "addr", "server.addr", ":8080", "HTTP listen address")
+	mustBind(t, l, "metrics-enabled", "metrics.enabled", true, "enable metrics")
+	mustBind(t, l, "port", "server.port", 8080, "port")
+	mustBind(t, l, "ttl", "cache.ttl", time.Minute, "cache TTL")
 
 	if err := l.Load(); err != nil {
 		t.Fatalf("Load: %v", err)
 	}
 
-	if got := l.GetString("server.addr"); got != ":8080" {
+	if got := mustGet[string](t, l, "server.addr"); got != ":8080" {
 		t.Errorf("GetString = %q, want %q", got, ":8080")
 	}
-	if got := l.GetBool("metrics.enabled"); !got {
+	if got := mustGet[bool](t, l, "metrics.enabled"); !got {
 		t.Error("GetBool = false, want true")
 	}
-	if got := l.GetInt("server.port"); got != 8080 {
+	if got := mustGet[int](t, l, "server.port"); got != 8080 {
 		t.Errorf("GetInt = %d, want 8080", got)
 	}
-	if got := l.GetDuration("cache.ttl"); got != time.Minute {
+	if got := mustGet[time.Duration](t, l, "cache.ttl"); got != time.Minute {
 		t.Errorf("GetDuration = %v, want %v", got, time.Minute)
 	}
 	if got, want := l.EnvName("server.addr"), "APP_SERVER_ADDR"; got != want {
@@ -96,17 +96,17 @@ enabled = false
 `)
 
 	l := New("app", WithArgs())
-	l.String("addr", "server.addr", ":8080", "HTTP listen address")
-	l.Bool("metrics-enabled", "metrics.enabled", true, "enable metrics")
+	mustBind(t, l, "addr", "server.addr", ":8080", "HTTP listen address")
+	mustBind(t, l, "metrics-enabled", "metrics.enabled", true, "enable metrics")
 
 	if err := l.Load(); err != nil {
 		t.Fatalf("Load: %v", err)
 	}
 
-	if got := l.GetString("server.addr"); got != "127.0.0.1:1111" {
+	if got := mustGet[string](t, l, "server.addr"); got != "127.0.0.1:1111" {
 		t.Errorf("GetString = %q", got)
 	}
-	if l.GetBool("metrics.enabled") {
+	if mustGet[bool](t, l, "metrics.enabled") {
 		t.Error("GetBool = true, want false from the file")
 	}
 	if l.ConfigPath() == "" {
@@ -127,17 +127,17 @@ enabled = false
 	t.Setenv("APP_METRICS_ENABLED", "true")
 
 	l := New("app", WithArgs())
-	l.String("addr", "server.addr", ":8080", "HTTP listen address")
-	l.Bool("metrics-enabled", "metrics.enabled", true, "enable metrics")
+	mustBind(t, l, "addr", "server.addr", ":8080", "HTTP listen address")
+	mustBind(t, l, "metrics-enabled", "metrics.enabled", true, "enable metrics")
 
 	if err := l.Load(); err != nil {
 		t.Fatalf("Load: %v", err)
 	}
 
-	if got := l.GetString("server.addr"); got != "127.0.0.1:2222" {
+	if got := mustGet[string](t, l, "server.addr"); got != "127.0.0.1:2222" {
 		t.Errorf("GetString = %q, want env value", got)
 	}
-	if !l.GetBool("metrics.enabled") {
+	if !mustGet[bool](t, l, "metrics.enabled") {
 		t.Error("GetBool = false, want env value true")
 	}
 }
@@ -155,17 +155,17 @@ enabled = false
 	t.Setenv("APP_METRICS_ENABLED", "true")
 
 	l := New("app", WithArgs("--addr", "127.0.0.1:4444", "--metrics-enabled=false"))
-	l.String("addr", "server.addr", ":8080", "HTTP listen address")
-	l.Bool("metrics-enabled", "metrics.enabled", true, "enable metrics")
+	mustBind(t, l, "addr", "server.addr", ":8080", "HTTP listen address")
+	mustBind(t, l, "metrics-enabled", "metrics.enabled", true, "enable metrics")
 
 	if err := l.Load(); err != nil {
 		t.Fatalf("Load: %v", err)
 	}
 
-	if got := l.GetString("server.addr"); got != "127.0.0.1:4444" {
+	if got := mustGet[string](t, l, "server.addr"); got != "127.0.0.1:4444" {
 		t.Errorf("GetString = %q, want flag value", got)
 	}
-	if l.GetBool("metrics.enabled") {
+	if mustGet[bool](t, l, "metrics.enabled") {
 		t.Error("GetBool = true, want flag value false")
 	}
 }
@@ -175,12 +175,12 @@ func TestExplicitConfigPath(t *testing.T) {
 	path := writeConfig(t, dir, "custom.toml", "[server]\naddr = \"127.0.0.1:3333\"\n")
 
 	l := New("app", WithArgs("--config", path))
-	l.String("addr", "server.addr", ":8080", "HTTP listen address")
+	mustBind(t, l, "addr", "server.addr", ":8080", "HTTP listen address")
 
 	if err := l.Load(); err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if got := l.GetString("server.addr"); got != "127.0.0.1:3333" {
+	if got := mustGet[string](t, l, "server.addr"); got != "127.0.0.1:3333" {
 		t.Errorf("GetString = %q", got)
 	}
 }
@@ -191,12 +191,12 @@ func TestConfigPathFromEnv(t *testing.T) {
 	t.Setenv("APP_CONFIG", path)
 
 	l := New("app", WithArgs())
-	l.String("addr", "server.addr", ":8080", "HTTP listen address")
+	mustBind(t, l, "addr", "server.addr", ":8080", "HTTP listen address")
 
 	if err := l.Load(); err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if got := l.GetString("server.addr"); got != "127.0.0.1:3333" {
+	if got := mustGet[string](t, l, "server.addr"); got != "127.0.0.1:3333" {
 		t.Errorf("GetString = %q", got)
 	}
 }
@@ -210,12 +210,12 @@ func TestHomeConfigSearch(t *testing.T) {
 	writeConfig(t, homeConfig, "config.toml", "[server]\naddr = \"127.0.0.1:5555\"\n")
 
 	l := New("app", WithArgs())
-	l.String("addr", "server.addr", ":8080", "HTTP listen address")
+	mustBind(t, l, "addr", "server.addr", ":8080", "HTTP listen address")
 
 	if err := l.Load(); err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if got := l.GetString("server.addr"); got != "127.0.0.1:5555" {
+	if got := mustGet[string](t, l, "server.addr"); got != "127.0.0.1:5555" {
 		t.Errorf("GetString = %q", got)
 	}
 }
@@ -265,7 +265,7 @@ func TestRejectsInvalidBool(t *testing.T) {
 	t.Setenv("APP_METRICS_ENABLED", "not-a-bool")
 
 	l := New("app", WithArgs())
-	l.Bool("metrics-enabled", "metrics.enabled", true, "enable metrics")
+	mustBind(t, l, "metrics-enabled", "metrics.enabled", true, "enable metrics")
 
 	err := l.Load()
 	if err == nil || !strings.Contains(err.Error(), "metrics.enabled") {
@@ -278,37 +278,37 @@ func TestStringSlice(t *testing.T) {
 	writeConfig(t, dir, "config.toml", "[origin]\nurls = [\"http://a\", \"http://b\"]\n")
 
 	l := New("app", WithArgs())
-	l.StringSlice("origin-url", "origin.urls", nil, "origin URLs")
+	mustBindSlice(t, l, "origin-url", "origin.urls", []string(nil), "origin URLs")
 	if err := l.Load(); err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if got := mustGetStringSlice(t, l, "origin.urls"); len(got) != 2 || got[0] != "http://a" || got[1] != "http://b" {
-		t.Errorf("GetStringSlice = %v", got)
+	if got := mustGetSlice[string](t, l, "origin.urls"); len(got) != 2 || got[0] != "http://a" || got[1] != "http://b" {
+		t.Errorf("GetSlice[string] = %v", got)
 	}
 
 	t.Setenv("APP_ORIGIN_URLS", "http://c, http://d")
 	envLoader := New("app", WithArgs())
-	envLoader.StringSlice("origin-url", "origin.urls", nil, "origin URLs")
+	mustBindSlice(t, envLoader, "origin-url", "origin.urls", []string(nil), "origin URLs")
 	if err := envLoader.Load(); err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if got := mustGetStringSlice(t, envLoader, "origin.urls"); len(got) != 2 || got[0] != "http://c" || got[1] != "http://d" {
-		t.Errorf("GetStringSlice with env = %v", got)
+	if got := mustGetSlice[string](t, envLoader, "origin.urls"); len(got) != 2 || got[0] != "http://c" || got[1] != "http://d" {
+		t.Errorf("GetSlice[string] with env = %v", got)
 	}
 
 	// The environment is resolved once by Load.
 	t.Setenv("APP_ORIGIN_URLS", "http://x,http://y")
-	if got := mustGetStringSlice(t, envLoader, "origin.urls"); len(got) != 2 || got[0] != "http://c" || got[1] != "http://d" {
-		t.Errorf("GetStringSlice changed after Load = %v", got)
+	if got := mustGetSlice[string](t, envLoader, "origin.urls"); len(got) != 2 || got[0] != "http://c" || got[1] != "http://d" {
+		t.Errorf("GetSlice[string] changed after Load = %v", got)
 	}
 
 	flagLoader := New("app", WithArgs("--origin-url", "http://e,http://f"))
-	flagLoader.StringSlice("origin-url", "origin.urls", nil, "origin URLs")
+	mustBindSlice(t, flagLoader, "origin-url", "origin.urls", []string(nil), "origin URLs")
 	if err := flagLoader.Load(); err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if got := mustGetStringSlice(t, flagLoader, "origin.urls"); len(got) != 2 || got[0] != "http://e" || got[1] != "http://f" {
-		t.Errorf("GetStringSlice with flag = %v", got)
+	if got := mustGetSlice[string](t, flagLoader, "origin.urls"); len(got) != 2 || got[0] != "http://e" || got[1] != "http://f" {
+		t.Errorf("GetSlice[string] with flag = %v", got)
 	}
 }
 
@@ -322,12 +322,12 @@ func TestCustomSearchPaths(t *testing.T) {
 		WithConfigName("myconf"),
 		WithSearchPaths(dir),
 	)
-	l.String("addr", "server.addr", ":8080", "HTTP listen address")
+	mustBind(t, l, "addr", "server.addr", ":8080", "HTTP listen address")
 
 	if err := l.Load(); err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if got := l.GetString("server.addr"); got != "127.0.0.1:6666" {
+	if got := mustGet[string](t, l, "server.addr"); got != "127.0.0.1:6666" {
 		t.Errorf("GetString = %q", got)
 	}
 }
@@ -335,12 +335,12 @@ func TestCustomSearchPaths(t *testing.T) {
 func TestDuplicateKey(t *testing.T) {
 	isolate(t)
 	l := New("app", WithArgs())
-	l.String("addr", "server.addr", ":8080", "HTTP listen address")
-	l.String("listen", "server.addr", ":8080", "duplicate")
-
-	err := l.Load()
+	if err := l.Bind("addr", "server.addr", ":8080", "HTTP listen address"); err != nil {
+		t.Fatalf("Bind: %v", err)
+	}
+	err := l.Bind("listen", "server.addr", ":8080", "duplicate")
 	if err == nil || !strings.Contains(err.Error(), "already registered") {
-		t.Fatalf("Load error = %v, want duplicate key error", err)
+		t.Fatalf("Bind error = %v, want duplicate key error", err)
 	}
 }
 
@@ -348,7 +348,7 @@ func TestExtraFlagsAndArgs(t *testing.T) {
 	isolate(t)
 
 	l := New("app", WithArgs("--debug", "serve"))
-	l.Bool("metrics-enabled", "metrics.enabled", true, "enable metrics")
+	mustBind(t, l, "metrics-enabled", "metrics.enabled", true, "enable metrics")
 	l.FlagSet().Bool("debug", false, "enable debug endpoints")
 
 	if err := l.Load(); err != nil {
@@ -377,8 +377,8 @@ func TestOptionsAndAccessors(t *testing.T) {
 		WithConfigType("toml"),
 		WithSearchPaths(t.TempDir()),
 	)
-	l.Int64("workers", "pool.workers", 4, "worker count")
-	l.Float64("ratio", "pool.ratio", 1.25, "worker ratio")
+	mustBind(t, l, "workers", "pool.workers", 4, "worker count")
+	mustBind(t, l, "ratio", "pool.ratio", 1.25, "worker ratio")
 
 	if err := l.Load(); err != nil {
 		t.Fatalf("Load: %v", err)
@@ -393,17 +393,14 @@ func TestOptionsAndAccessors(t *testing.T) {
 	if got, want := l.EnvName("pool.workers"), "CUSTOM_POOL_WORKERS"; got != want {
 		t.Errorf("EnvName = %q, want %q", got, want)
 	}
-	if l.Viper() == nil {
-		t.Error("Viper() = nil")
+	if got, ok := l.Raw("pool.workers"); !ok || got == nil {
+		t.Error("Raw(pool.workers) is not set")
 	}
-	if got := l.Get("pool.workers"); got == nil {
-		t.Error("Get(pool.workers) = nil")
+	if got := mustGet[int64](t, l, "pool.workers"); got != 4 {
+		t.Errorf("Get[int64] = %d, want 4", got)
 	}
-	if got := l.GetInt64("pool.workers"); got != 4 {
-		t.Errorf("GetInt64 = %d, want 4", got)
-	}
-	if got := l.GetFloat64("pool.ratio"); got != 1.25 {
-		t.Errorf("GetFloat64 = %v, want 1.25", got)
+	if got := mustGet[float64](t, l, "pool.ratio"); got != 1.25 {
+		t.Errorf("Get[float64] = %v, want 1.25", got)
 	}
 	if !l.IsSet("pool.workers") {
 		t.Error("IsSet(pool.workers) = false")
@@ -419,10 +416,10 @@ func TestIsExplicit(t *testing.T) {
 	t.Setenv("APP_METRICS_ADDR", "env-addr")
 
 	l := New("app", WithArgs("--addr", "flag-addr"))
-	l.String("addr", "server.addr", ":8080", "HTTP listen address")
-	l.String("metrics-addr", "metrics.addr", "default-addr", "metrics listen address")
-	l.String("tracer-service-name", "tracer.service_name", "default-service", "service name")
-	l.String("untouched", "untouched", "default", "untouched")
+	mustBind(t, l, "addr", "server.addr", ":8080", "HTTP listen address")
+	mustBind(t, l, "metrics-addr", "metrics.addr", "default-addr", "metrics listen address")
+	mustBind(t, l, "tracer-service-name", "tracer.service_name", "default-service", "service name")
+	mustBind(t, l, "untouched", "untouched", "default", "untouched")
 
 	if err := l.Load(); err != nil {
 		t.Fatalf("Load: %v", err)
@@ -458,7 +455,7 @@ func TestWithFlagSet(t *testing.T) {
 	fs.Bool("debug", false, "enable debug endpoints")
 
 	l := New("app", WithArgs("--debug"), WithFlagSet(fs))
-	l.Bool("metrics-enabled", "metrics.enabled", true, "enable metrics")
+	mustBind(t, l, "metrics-enabled", "metrics.enabled", true, "enable metrics")
 
 	if err := l.Load(); err != nil {
 		t.Fatalf("Load: %v", err)
@@ -479,8 +476,8 @@ func TestEnvironmentResolvedOnce(t *testing.T) {
 	t.Setenv("APP_INTS", "1,2")
 
 	l := New("app", WithArgs())
-	l.Value("addr", "server.addr", "default", "")
-	l.Slice("ints", "ints", []int(nil), "")
+	mustBind(t, l, "addr", "server.addr", "default", "")
+	mustBindSlice(t, l, "ints", "ints", []int(nil), "")
 	if err := l.Load(); err != nil {
 		t.Fatalf("Load: %v", err)
 	}
@@ -488,7 +485,7 @@ func TestEnvironmentResolvedOnce(t *testing.T) {
 	t.Setenv("APP_SERVER_ADDR", "second")
 	t.Setenv("APP_INTS", "3,4")
 
-	if got := mustGetValue[string](t, l, "server.addr"); got != "first" {
+	if got := mustGet[string](t, l, "server.addr"); got != "first" {
 		t.Errorf("server.addr = %q, want the pre-Load value", got)
 	}
 	if got := mustGetSlice[int](t, l, "ints"); len(got) != 2 || got[0] != 1 || got[1] != 2 {
@@ -499,12 +496,13 @@ func TestEnvironmentResolvedOnce(t *testing.T) {
 func TestDuplicateFlagReturnsError(t *testing.T) {
 	isolate(t)
 	l := New("app", WithArgs())
-	l.Value("x", "a", "", "")
-	l.Value("x", "b", "", "")
+	if err := l.Bind("x", "a", "", ""); err != nil {
+		t.Fatalf("Bind: %v", err)
+	}
 
-	err := l.Load()
+	err := l.Bind("x", "b", "", "")
 	if err == nil || !strings.Contains(err.Error(), "already registered") {
-		t.Fatalf("Load error = %v, want duplicate flag error instead of a panic", err)
+		t.Fatalf("Bind error = %v, want duplicate flag error instead of a panic", err)
 	}
 }
 
@@ -515,11 +513,11 @@ func TestConfigFileSelectionIsDeterministic(t *testing.T) {
 		writeConfig(t, dir, "config.toml", "[server]\naddr = \"toml\"\n")
 
 		l := New("app", WithArgs())
-		l.Value("addr", "server.addr", "", "")
+		mustBind(t, l, "addr", "server.addr", "", "")
 		if err := l.Load(); err != nil {
 			t.Fatalf("Load: %v", err)
 		}
-		if got := mustGetValue[string](t, l, "server.addr"); got != "toml" {
+		if got := mustGet[string](t, l, "server.addr"); got != "toml" {
 			t.Errorf("server.addr = %q, want the TOML file", got)
 		}
 		if filepath.Ext(l.ConfigPath()) != ".toml" {
@@ -532,11 +530,11 @@ func TestConfigFileSelectionIsDeterministic(t *testing.T) {
 		path := writeConfig(t, dir, "config.yml", "server:\n  addr: yml\n")
 
 		l := New("app", WithArgs("--config", path), WithConfigType("yaml"))
-		l.Value("addr", "server.addr", "", "")
+		mustBind(t, l, "addr", "server.addr", "", "")
 		if err := l.Load(); err != nil {
 			t.Fatalf("Load: %v", err)
 		}
-		if got := mustGetValue[string](t, l, "server.addr"); got != "yml" {
+		if got := mustGet[string](t, l, "server.addr"); got != "yml" {
 			t.Errorf("server.addr = %q", got)
 		}
 	})
@@ -546,11 +544,11 @@ func TestConfigFileSelectionIsDeterministic(t *testing.T) {
 		path := writeConfig(t, dir, "config.yaml", "server:\n  addr: yaml\n")
 
 		l := New("app", WithArgs("--config", path), WithConfigType("yml"))
-		l.Value("addr", "server.addr", "", "")
+		mustBind(t, l, "addr", "server.addr", "", "")
 		if err := l.Load(); err != nil {
 			t.Fatalf("Load: %v", err)
 		}
-		if got := mustGetValue[string](t, l, "server.addr"); got != "yaml" {
+		if got := mustGet[string](t, l, "server.addr"); got != "yaml" {
 			t.Errorf("server.addr = %q", got)
 		}
 	})
@@ -561,22 +559,26 @@ func TestConfigFileSelectionIsDeterministic(t *testing.T) {
 		writeConfig(t, dir, "config.yml", "server:\n  addr: yml\n")
 
 		l := New("app", WithArgs(), WithConfigType("yaml"))
-		l.Value("addr", "server.addr", "", "")
+		mustBind(t, l, "addr", "server.addr", "", "")
 		if err := l.Load(); err != nil {
 			t.Fatalf("Load: %v", err)
 		}
-		if got := mustGetValue[string](t, l, "server.addr"); got != "yaml" {
+		if got := mustGet[string](t, l, "server.addr"); got != "yaml" {
 			t.Errorf("server.addr = %q, want config.yaml", got)
 		}
 	})
 
-	t.Run("extensionless explicit file is rejected", func(t *testing.T) {
+	t.Run("extensionless explicit file uses configured type", func(t *testing.T) {
 		dir := isolate(t)
-		writeConfig(t, dir, "config", "addr = \"x\"\n")
+		writeConfig(t, dir, "config", "[server]\naddr = \"x\"\n")
 
 		l := New("app", WithArgs("--config", filepath.Join(dir, "config")))
-		if err := l.Load(); err == nil || !strings.Contains(err.Error(), "extension") {
-			t.Fatalf("Load error = %v, want extension error", err)
+		mustBind(t, l, "addr", "server.addr", "", "")
+		if err := l.Load(); err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		if got := mustGet[string](t, l, "server.addr"); got != "x" {
+			t.Errorf("server.addr = %q, want x", got)
 		}
 	})
 }
@@ -585,20 +587,21 @@ func TestKeyAndEnvironmentCollisions(t *testing.T) {
 	t.Run("case-insensitive keys", func(t *testing.T) {
 		isolate(t)
 		l := New("app", WithArgs())
-		l.Value("upper", "Server.Addr", "", "")
-		l.Value("lower", "server.addr", "", "")
+		if err := l.Bind("upper", "Server.Addr", "", ""); err != nil {
+			t.Fatalf("Bind: %v", err)
+		}
 
-		err := l.Load()
+		err := l.Bind("lower", "server.addr", "", "")
 		if err == nil || !strings.Contains(err.Error(), "already registered") {
-			t.Fatalf("Load error = %v, want key collision", err)
+			t.Fatalf("Bind error = %v, want key collision", err)
 		}
 	})
 
 	t.Run("environment names", func(t *testing.T) {
 		isolate(t)
 		l := New("app", WithArgs())
-		l.Value("dotted", "a.b", "", "")
-		l.Value("underscored", "a_b", "", "")
+		mustBind(t, l, "dotted", "a.b", "", "")
+		mustBind(t, l, "underscored", "a_b", "", "")
 
 		err := l.Load()
 		if err == nil || !strings.Contains(err.Error(), "share environment variable") {
@@ -617,11 +620,11 @@ func TestSearchPathsExpandEnvironment(t *testing.T) {
 	t.Setenv("CONFIG_DIR", configDir)
 
 	l := New("app", WithArgs(), WithSearchPaths("$CONFIG_DIR"))
-	l.Value("addr", "server.addr", "", "")
+	mustBind(t, l, "addr", "server.addr", "", "")
 	if err := l.Load(); err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if got := mustGetValue[string](t, l, "server.addr"); got != "expanded" {
+	if got := mustGet[string](t, l, "server.addr"); got != "expanded" {
 		t.Errorf("server.addr = %q", got)
 	}
 }
