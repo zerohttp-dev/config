@@ -181,22 +181,22 @@ func TestRegisterScalarKinds(t *testing.T) {
 		}
 	}
 
-	if got := l.GetInt64("pointer"); got != 7 {
+	if got := mustGet[int64](t, l, "pointer"); got != 7 {
 		t.Errorf("pointer = %d, want 7", got)
 	}
-	if got := l.GetUint("uint"); got != 6 {
+	if got := mustGet[uint](t, l, "uint"); got != 6 {
 		t.Errorf("uint = %d, want 6", got)
 	}
-	if got := l.GetUint64("uint64"); got != 7 {
+	if got := mustGet[uint64](t, l, "uint64"); got != 7 {
 		t.Errorf("uint64 = %d, want 7", got)
 	}
-	if got := l.GetFloat64("float32"); got != 1.5 {
+	if got := mustGet[float64](t, l, "float32"); got != 1.5 {
 		t.Errorf("float32 = %v, want 1.5", got)
 	}
-	if got := l.GetDuration("duration"); got != 3*time.Second {
+	if got := mustGet[time.Duration](t, l, "duration"); got != 3*time.Second {
 		t.Errorf("duration = %v, want 3s", got)
 	}
-	if got := mustGetStringSlice(t, l, "list"); len(got) != 2 || got[0] != "a" || got[1] != "b" {
+	if got := mustGetSlice[string](t, l, "list"); len(got) != 2 || got[0] != "a" || got[1] != "b" {
 		t.Errorf("list = %v, want [a b]", got)
 	}
 
@@ -234,7 +234,7 @@ func TestRegisterKeepsExplicitRegistration(t *testing.T) {
 
 	cfg := registerConfig{Server: registerServerConfig{Addr: ":8080"}}
 	l := New("app", WithArgs())
-	l.String("custom-addr", "server.addr", ":9999", "explicit registration")
+	mustBind(t, l, "custom-addr", "server.addr", ":9999", "explicit registration")
 
 	if err := l.Register(&cfg); err != nil {
 		t.Fatalf("Register: %v", err)
@@ -242,8 +242,27 @@ func TestRegisterKeepsExplicitRegistration(t *testing.T) {
 	if l.FlagSet().Lookup("addr") != nil {
 		t.Error("flag --addr registered despite an explicit registration for the key")
 	}
-	if got := l.GetString("server.addr"); got != ":9999" {
+	if got := mustGet[string](t, l, "server.addr"); got != ":9999" {
 		t.Errorf("server.addr = %q, want explicit default", got)
+	}
+}
+
+func TestBindOverridesRegister(t *testing.T) {
+	isolate(t)
+
+	cfg := registerConfig{Server: registerServerConfig{Addr: ":8080"}}
+	l := New("app", WithArgs())
+	if err := l.Register(&cfg); err != nil {
+		t.Fatalf("Register: %v", err)
+	}
+	if err := l.Bind("custom-addr", "server.addr", ":9999", "explicit registration"); err != nil {
+		t.Fatalf("Bind: %v", err)
+	}
+	if err := l.Load(); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if got := mustGet[string](t, l, "server.addr"); got != ":9999" {
+		t.Errorf("server.addr = %q, want the explicit default", got)
 	}
 }
 
@@ -353,7 +372,7 @@ func TestRegisterSkippedFieldKeepsExplicitRegistration(t *testing.T) {
 
 	cfg := registerSkippedConfig{Value: "struct-default"}
 	l := New("app", WithArgs())
-	l.String("custom", "value", "explicit-default", "explicit")
+	mustBind(t, l, "custom", "value", "explicit-default", "explicit")
 
 	if err := l.Register(&cfg); err != nil {
 		t.Fatalf("Register: %v", err)
@@ -361,7 +380,7 @@ func TestRegisterSkippedFieldKeepsExplicitRegistration(t *testing.T) {
 	if err := l.Load(); err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if got := l.GetString("value"); got != "explicit-default" {
+	if got := mustGet[string](t, l, "value"); got != "explicit-default" {
 		t.Errorf("value = %q, want explicit default", got)
 	}
 }

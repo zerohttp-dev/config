@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -12,82 +13,82 @@ func TestGenericDefaults(t *testing.T) {
 	isolate(t)
 
 	l := New("app", WithArgs())
-	l.Value("str", "str", "default", "")
-	l.Value("bool", "bool", true, "")
-	l.Value("int", "int", 1, "")
-	l.Value("int8", "int8", int8(2), "")
-	l.Value("int16", "int16", int16(3), "")
-	l.Value("int32", "int32", int32(4), "")
-	l.Value("int64", "int64", int64(5), "")
-	l.Value("uint", "uint", uint(6), "")
-	l.Value("uint8", "uint8", uint8(7), "")
-	l.Value("uint16", "uint16", uint16(8), "")
-	l.Value("uint32", "uint32", uint32(9), "")
-	l.Value("uint64", "uint64", uint64(10), "")
-	l.Value("float32", "float32", float32(1.5), "")
-	l.Value("float64", "float64", float64(2.5), "")
-	l.Value("duration", "duration", time.Second, "")
-	l.Slice("strings", "strings", []string{"a"}, "")
-	l.Slice("bools", "bools", []bool{true}, "")
-	l.Slice("ints", "ints", []int{1}, "")
-	l.Slice("int32s", "int32s", []int32{2}, "")
-	l.Slice("int64s", "int64s", []int64{3}, "")
-	l.Slice("uints", "uints", []uint{4}, "")
-	l.Slice("float32s", "float32s", []float32{1.5}, "")
-	l.Slice("float64s", "float64s", []float64{2.5}, "")
-	l.Slice("durations", "durations", []time.Duration{time.Minute}, "")
-	l.StringMap("labels", "labels", map[string]string{"a": "b"}, "")
-	l.StringMap("counts", "counts", map[string]int{"x": 1}, "")
-	l.StringMap("big", "big", map[string]int64{"y": 2}, "")
-	l.StringMap("waits", "waits", map[string]time.Duration{"fast": time.Second}, "")
+	mustBind(t, l, "str", "str", "default", "")
+	mustBind(t, l, "bool", "bool", true, "")
+	mustBind(t, l, "int", "int", 1, "")
+	mustBind(t, l, "int8", "int8", int8(2), "")
+	mustBind(t, l, "int16", "int16", int16(3), "")
+	mustBind(t, l, "int32", "int32", int32(4), "")
+	mustBind(t, l, "int64", "int64", int64(5), "")
+	mustBind(t, l, "uint", "uint", uint(6), "")
+	mustBind(t, l, "uint8", "uint8", uint8(7), "")
+	mustBind(t, l, "uint16", "uint16", uint16(8), "")
+	mustBind(t, l, "uint32", "uint32", uint32(9), "")
+	mustBind(t, l, "uint64", "uint64", uint64(10), "")
+	mustBind(t, l, "float32", "float32", float32(1.5), "")
+	mustBind(t, l, "float64", "float64", float64(2.5), "")
+	mustBind(t, l, "duration", "duration", time.Second, "")
+	mustBindSlice(t, l, "strings", "strings", []string{"a"}, "")
+	mustBindSlice(t, l, "bools", "bools", []bool{true}, "")
+	mustBindSlice(t, l, "ints", "ints", []int{1}, "")
+	mustBindSlice(t, l, "int32s", "int32s", []int32{2}, "")
+	mustBindSlice(t, l, "int64s", "int64s", []int64{3}, "")
+	mustBindSlice(t, l, "uints", "uints", []uint{4}, "")
+	mustBindSlice(t, l, "float32s", "float32s", []float32{1.5}, "")
+	mustBindSlice(t, l, "float64s", "float64s", []float64{2.5}, "")
+	mustBindSlice(t, l, "durations", "durations", []time.Duration{time.Minute}, "")
+	mustBindMap(t, l, "labels", "labels", map[string]string{"a": "b"}, "")
+	mustBindMap(t, l, "counts", "counts", map[string]int{"x": 1}, "")
+	mustBindMap(t, l, "big", "big", map[string]int64{"y": 2}, "")
+	mustBindMap(t, l, "waits", "waits", map[string]time.Duration{"fast": time.Second}, "")
 
 	if err := l.Load(); err != nil {
 		t.Fatalf("Load: %v", err)
 	}
 
-	if got := mustGetValue[string](t, l, "str"); got != "default" {
+	if got := mustGet[string](t, l, "str"); got != "default" {
 		t.Errorf("str = %q", got)
 	}
-	if got := mustGetValue[bool](t, l, "bool"); !got {
+	if got := mustGet[bool](t, l, "bool"); !got {
 		t.Error("bool = false")
 	}
-	if got := mustGetValue[int](t, l, "int"); got != 1 {
+	if got := mustGet[int](t, l, "int"); got != 1 {
 		t.Errorf("int = %d", got)
 	}
-	if got := mustGetValue[int8](t, l, "int8"); got != 2 {
+	if got := mustGet[int8](t, l, "int8"); got != 2 {
 		t.Errorf("int8 = %d", got)
 	}
-	if got := mustGetValue[int16](t, l, "int16"); got != 3 {
+	if got := mustGet[int16](t, l, "int16"); got != 3 {
 		t.Errorf("int16 = %d", got)
 	}
-	if got := mustGetValue[int32](t, l, "int32"); got != 4 {
+	if got := mustGet[int32](t, l, "int32"); got != 4 {
 		t.Errorf("int32 = %d", got)
 	}
-	if got := mustGetValue[int64](t, l, "int64"); got != 5 {
+	if got := mustGet[int64](t, l, "int64"); got != 5 {
 		t.Errorf("int64 = %d", got)
 	}
-	if got := mustGetValue[uint](t, l, "uint"); got != 6 {
+	if got := mustGet[uint](t, l, "uint"); got != 6 {
 		t.Errorf("uint = %d", got)
 	}
-	if got := mustGetValue[uint8](t, l, "uint8"); got != 7 {
+	if got := mustGet[uint8](t, l, "uint8"); got != 7 {
 		t.Errorf("uint8 = %d", got)
 	}
-	if got := mustGetValue[uint16](t, l, "uint16"); got != 8 {
+	if got := mustGet[uint16](t, l, "uint16"); got != 8 {
 		t.Errorf("uint16 = %d", got)
 	}
-	if got := mustGetValue[uint32](t, l, "uint32"); got != 9 {
+	if got := mustGet[uint32](t, l, "uint32"); got != 9 {
 		t.Errorf("uint32 = %d", got)
 	}
-	if got := mustGetValue[uint64](t, l, "uint64"); got != 10 {
+	if got := mustGet[uint64](t, l, "uint64"); got != 10 {
 		t.Errorf("uint64 = %d", got)
 	}
-	if got := mustGetValue[float32](t, l, "float32"); got != 1.5 {
+	if got := mustGet[float32](t, l, "float32"); got != 1.5 {
 		t.Errorf("float32 = %v", got)
 	}
-	if got := mustGetValue[float64](t, l, "float64"); got != 2.5 {
+	if got := mustGet[float64](t, l, "float64"); got != 2.5 {
 		t.Errorf("float64 = %v", got)
 	}
-	if got := mustGetValue[time.Duration](t, l, "duration"); got != time.Second {
+	if got := mustGet[time.Duration](t, l, "duration"); got != time.Second {
 		t.Errorf("duration = %v", got)
 	}
 
@@ -137,20 +138,20 @@ func TestTypedUintMethods(t *testing.T) {
 	isolate(t)
 
 	l := New("app", WithArgs())
-	l.Uint("uint", "uint", 3, "")
-	l.Uint64("uint64", "uint64", 4, "")
+	mustBind(t, l, "uint", "uint", 3, "")
+	mustBind(t, l, "uint64", "uint64", 4, "")
 	if err := l.Load(); err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if got := l.GetUint("uint"); got != 3 {
+	if got := mustGet[uint](t, l, "uint"); got != 3 {
 		t.Errorf("GetUint = %d", got)
 	}
-	if got := l.GetUint64("uint64"); got != 4 {
+	if got := mustGet[uint64](t, l, "uint64"); got != 4 {
 		t.Errorf("GetUint64 = %d", got)
 	}
 }
 
-func TestValueAndGetValue(t *testing.T) {
+func TestBindAndGet(t *testing.T) {
 	isolate(t)
 	t.Setenv("APP_ENV_INT", "42")
 
@@ -171,77 +172,77 @@ func TestValueAndGetValue(t *testing.T) {
 		"--float64", "2.5",
 		"--duration", "1s",
 	))
-	l.Value("str", "str", "def", "")
-	l.Value("bool", "bool", false, "")
-	l.Value("int", "int", 0, "")
-	l.Value("int8", "int8", int8(0), "")
-	l.Value("int16", "int16", int16(0), "")
-	l.Value("int32", "int32", int32(0), "")
-	l.Value("int64", "int64", int64(0), "")
-	l.Value("uint", "uint", uint(0), "")
-	l.Value("uint8", "uint8", uint8(0), "")
-	l.Value("uint16", "uint16", uint16(0), "")
-	l.Value("uint32", "uint32", uint32(0), "")
-	l.Value("uint64", "uint64", uint64(0), "")
-	l.Value("float32", "float32", float32(0), "")
-	l.Value("float64", "float64", float64(0), "")
-	l.Value("duration", "duration", time.Duration(0), "")
-	l.Value("env-int", "env.int", 0, "")
-	l.Value("named-float", "named.float", namedFloat(0), "")
+	mustBind(t, l, "str", "str", "def", "")
+	mustBind(t, l, "bool", "bool", false, "")
+	mustBind(t, l, "int", "int", 0, "")
+	mustBind(t, l, "int8", "int8", int8(0), "")
+	mustBind(t, l, "int16", "int16", int16(0), "")
+	mustBind(t, l, "int32", "int32", int32(0), "")
+	mustBind(t, l, "int64", "int64", int64(0), "")
+	mustBind(t, l, "uint", "uint", uint(0), "")
+	mustBind(t, l, "uint8", "uint8", uint8(0), "")
+	mustBind(t, l, "uint16", "uint16", uint16(0), "")
+	mustBind(t, l, "uint32", "uint32", uint32(0), "")
+	mustBind(t, l, "uint64", "uint64", uint64(0), "")
+	mustBind(t, l, "float32", "float32", float32(0), "")
+	mustBind(t, l, "float64", "float64", float64(0), "")
+	mustBind(t, l, "duration", "duration", time.Duration(0), "")
+	mustBind(t, l, "env-int", "env.int", 0, "")
+	mustBind(t, l, "named-float", "named.float", namedFloat(0), "")
 
 	if err := l.Load(); err != nil {
 		t.Fatalf("Load: %v", err)
 	}
 
-	if got := mustGetValue[string](t, l, "str"); got != "flag-str" {
+	if got := mustGet[string](t, l, "str"); got != "flag-str" {
 		t.Errorf("str = %q", got)
 	}
-	if got := mustGetValue[bool](t, l, "bool"); !got {
+	if got := mustGet[bool](t, l, "bool"); !got {
 		t.Error("bool = false")
 	}
-	if got := mustGetValue[int](t, l, "int"); got != -1 {
+	if got := mustGet[int](t, l, "int"); got != -1 {
 		t.Errorf("int = %d", got)
 	}
-	if got := mustGetValue[int8](t, l, "int8"); got != -2 {
+	if got := mustGet[int8](t, l, "int8"); got != -2 {
 		t.Errorf("int8 = %d", got)
 	}
-	if got := mustGetValue[int16](t, l, "int16"); got != -3 {
+	if got := mustGet[int16](t, l, "int16"); got != -3 {
 		t.Errorf("int16 = %d", got)
 	}
-	if got := mustGetValue[int32](t, l, "int32"); got != -4 {
+	if got := mustGet[int32](t, l, "int32"); got != -4 {
 		t.Errorf("int32 = %d", got)
 	}
-	if got := mustGetValue[int64](t, l, "int64"); got != -5 {
+	if got := mustGet[int64](t, l, "int64"); got != -5 {
 		t.Errorf("int64 = %d", got)
 	}
-	if got := mustGetValue[uint](t, l, "uint"); got != 1 {
+	if got := mustGet[uint](t, l, "uint"); got != 1 {
 		t.Errorf("uint = %d", got)
 	}
-	if got := mustGetValue[uint8](t, l, "uint8"); got != 2 {
+	if got := mustGet[uint8](t, l, "uint8"); got != 2 {
 		t.Errorf("uint8 = %d", got)
 	}
-	if got := mustGetValue[uint16](t, l, "uint16"); got != 3 {
+	if got := mustGet[uint16](t, l, "uint16"); got != 3 {
 		t.Errorf("uint16 = %d", got)
 	}
-	if got := mustGetValue[uint32](t, l, "uint32"); got != 4 {
+	if got := mustGet[uint32](t, l, "uint32"); got != 4 {
 		t.Errorf("uint32 = %d", got)
 	}
-	if got := mustGetValue[uint64](t, l, "uint64"); got != 5 {
+	if got := mustGet[uint64](t, l, "uint64"); got != 5 {
 		t.Errorf("uint64 = %d", got)
 	}
-	if got := mustGetValue[float32](t, l, "float32"); got != 1.5 {
+	if got := mustGet[float32](t, l, "float32"); got != 1.5 {
 		t.Errorf("float32 = %v", got)
 	}
-	if got := mustGetValue[float64](t, l, "float64"); got != 2.5 {
+	if got := mustGet[float64](t, l, "float64"); got != 2.5 {
 		t.Errorf("float64 = %v", got)
 	}
-	if got := mustGetValue[time.Duration](t, l, "duration"); got != time.Second {
+	if got := mustGet[time.Duration](t, l, "duration"); got != time.Second {
 		t.Errorf("duration = %v", got)
 	}
-	if got := mustGetValue[int](t, l, "env.int"); got != 42 {
+	if got := mustGet[int](t, l, "env.int"); got != 42 {
 		t.Errorf("env.int = %d", got)
 	}
-	if got := mustGetValue[namedFloat](t, l, "named.float"); got != 0 {
+	if got := mustGet[namedFloat](t, l, "named.float"); got != 0 {
 		t.Errorf("named.float = %v", got)
 	}
 }
@@ -256,12 +257,12 @@ func TestGettersHonorEnvironmentForms(t *testing.T) {
 	t.Setenv("APP_JSON_LABELS", `{"note":"a,b","n":2}`)
 
 	l := New("app", WithArgs())
-	l.StringSlice("tags", "tags", nil, "")
-	l.Slice("ints", "ints", []int(nil), "")
-	l.StringMap("labels", "labels", map[string]string(nil), "")
-	l.StringSlice("json-tags", "json_tags", nil, "")
-	l.Slice("json-ints", "json_ints", []int(nil), "")
-	l.StringMap("json-labels", "json_labels", map[string]string(nil), "")
+	mustBindSlice(t, l, "tags", "tags", []string(nil), "")
+	mustBindSlice(t, l, "ints", "ints", []int(nil), "")
+	mustBindMap(t, l, "labels", "labels", map[string]string(nil), "")
+	mustBindSlice(t, l, "json-tags", "json_tags", []string(nil), "")
+	mustBindSlice(t, l, "json-ints", "json_ints", []int(nil), "")
+	mustBindMap(t, l, "json-labels", "json_labels", map[string]string(nil), "")
 	if err := l.Load(); err != nil {
 		t.Fatalf("Load: %v", err)
 	}
@@ -277,7 +278,7 @@ func TestGettersHonorEnvironmentForms(t *testing.T) {
 		if got := mustGetStringMap[string](t, l, "labels"); got["env"] != "prod" || got["tier"] != "web" {
 			t.Errorf("labels = %v", got)
 		}
-		if got := mustGetStringSlice(t, l, "json_tags"); len(got) != 2 || got[0] != "x" || got[1] != "y" {
+		if got := mustGetSlice[string](t, l, "json_tags"); len(got) != 2 || got[0] != "x" || got[1] != "y" {
 			t.Errorf("json_tags = %v", got)
 		}
 		if got := mustGetSlice[int](t, l, "json_ints"); len(got) != 2 || got[0] != 3 || got[1] != 4 {
@@ -317,7 +318,7 @@ func TestNumericOverflow(t *testing.T) {
 		isolate(t)
 		t.Setenv("APP_SMALL", "300")
 		l := New("app", WithArgs())
-		l.Value("small", "small", int8(0), "")
+		mustBind(t, l, "small", "small", int8(0), "")
 
 		err := l.Load()
 		if err == nil || !strings.Contains(err.Error(), "small") ||
@@ -330,7 +331,7 @@ func TestNumericOverflow(t *testing.T) {
 		isolate(t)
 		t.Setenv("APP_SMALL", "256")
 		l := New("app", WithArgs())
-		l.Value("small", "small", uint8(0), "")
+		mustBind(t, l, "small", "small", uint8(0), "")
 
 		err := l.Load()
 		if err == nil || !strings.Contains(err.Error(), "out of range") {
@@ -341,7 +342,7 @@ func TestNumericOverflow(t *testing.T) {
 	t.Run("flag", func(t *testing.T) {
 		isolate(t)
 		l := New("app", WithArgs("--small", "300"))
-		l.Value("small", "small", int8(0), "")
+		mustBind(t, l, "small", "small", int8(0), "")
 
 		err := l.Load()
 		if err == nil || !strings.Contains(err.Error(), "overflows int8") {
@@ -353,7 +354,7 @@ func TestNumericOverflow(t *testing.T) {
 		dir := isolate(t)
 		writeConfig(t, dir, "config.toml", "small = 300\n")
 		l := New("app", WithArgs())
-		l.Value("small", "small", int8(0), "")
+		mustBind(t, l, "small", "small", int8(0), "")
 
 		err := l.Load()
 		if err == nil || !strings.Contains(err.Error(), "overflows int8") {
@@ -369,9 +370,9 @@ func TestNumericOverflow(t *testing.T) {
 			t.Fatalf("Load: %v", err)
 		}
 
-		if _, err := l.GetValue[int8]("big"); err == nil ||
+		if _, err := l.Get[int8]("big"); err == nil ||
 			!strings.Contains(err.Error(), "out of range") {
-			t.Fatalf("GetValue error = %v, want int8 range error", err)
+			t.Fatalf("Get error = %v, want int8 range error", err)
 		}
 	})
 
@@ -379,11 +380,29 @@ func TestNumericOverflow(t *testing.T) {
 		isolate(t)
 		t.Setenv("APP_SMALLS", "1,3000000000")
 		l := New("app", WithArgs())
-		l.Slice("smalls", "smalls", []int32(nil), "")
+		mustBindSlice(t, l, "smalls", "smalls", []int32(nil), "")
 
 		err := l.Load()
 		if err == nil || !strings.Contains(err.Error(), "element 1") {
 			t.Fatalf("Load error = %v, want slice element overflow", err)
 		}
 	})
+}
+
+func TestGetAndRawUnset(t *testing.T) {
+	isolate(t)
+	l := New("app", WithArgs())
+
+	if _, err := l.Get[string]("missing"); !errors.Is(err, ErrNotSet) {
+		t.Fatalf("Get error = %v, want ErrNotSet", err)
+	}
+	if _, err := l.GetSlice[string]("missing"); !errors.Is(err, ErrNotSet) {
+		t.Fatalf("GetSlice error = %v, want ErrNotSet", err)
+	}
+	if _, err := l.GetStringMap[string]("missing"); !errors.Is(err, ErrNotSet) {
+		t.Fatalf("GetStringMap error = %v, want ErrNotSet", err)
+	}
+	if raw, ok := l.Raw("missing"); ok || raw != nil {
+		t.Fatalf("Raw = (%v, %v), want (nil, false)", raw, ok)
+	}
 }

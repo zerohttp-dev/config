@@ -24,15 +24,15 @@ func TestSliceFlagsAndGet(t *testing.T) {
 		"--float64s", "3.5,4.5",
 		"--durations", "1s,2m",
 	))
-	l.Slice("strings", "strings", []string(nil), "")
-	l.Slice("bools", "bools", []bool(nil), "")
-	l.Slice("ints", "ints", []int(nil), "")
-	l.Slice("int32s", "int32s", []int32(nil), "")
-	l.Slice("int64s", "int64s", []int64(nil), "")
-	l.Slice("uints", "uints", []uint(nil), "")
-	l.Slice("float32s", "float32s", []float32(nil), "")
-	l.Slice("float64s", "float64s", []float64(nil), "")
-	l.Slice("durations", "durations", []time.Duration(nil), "")
+	mustBindSlice(t, l, "strings", "strings", []string(nil), "")
+	mustBindSlice(t, l, "bools", "bools", []bool(nil), "")
+	mustBindSlice(t, l, "ints", "ints", []int(nil), "")
+	mustBindSlice(t, l, "int32s", "int32s", []int32(nil), "")
+	mustBindSlice(t, l, "int64s", "int64s", []int64(nil), "")
+	mustBindSlice(t, l, "uints", "uints", []uint(nil), "")
+	mustBindSlice(t, l, "float32s", "float32s", []float32(nil), "")
+	mustBindSlice(t, l, "float64s", "float64s", []float64(nil), "")
+	mustBindSlice(t, l, "durations", "durations", []time.Duration(nil), "")
 
 	if err := l.Load(); err != nil {
 		t.Fatalf("Load: %v", err)
@@ -72,8 +72,8 @@ func TestSliceNamedTypes(t *testing.T) {
 	isolate(t)
 
 	l := New("app", WithArgs())
-	l.Slice("named-ints", "named.ints", []namedInt{1, 2}, "")
-	l.Slice("named-strings", "named.strings", []namedString{"a", "b"}, "")
+	mustBindSlice(t, l, "named-ints", "named.ints", []namedInt{1, 2}, "")
+	mustBindSlice(t, l, "named-strings", "named.strings", []namedString{"a", "b"}, "")
 	if err := l.Load(); err != nil {
 		t.Fatalf("Load: %v", err)
 	}
@@ -95,10 +95,10 @@ func TestStringMapFlagsAndGet(t *testing.T) {
 		"--counts", "x=1,y=2",
 		"--big-counts", "z=3",
 	))
-	l.StringMap("labels", "labels", map[string]string{"def": "value"}, "")
-	l.StringMap("counts", "counts", map[string]int{"def": 1}, "")
-	l.StringMap("big-counts", "big_counts", map[string]int64{"def": 1}, "")
-	l.StringMap("waits", "waits", map[string]time.Duration{"def": time.Second}, "")
+	mustBindMap(t, l, "labels", "labels", map[string]string{"def": "value"}, "")
+	mustBindMap(t, l, "counts", "counts", map[string]int{"def": 1}, "")
+	mustBindMap(t, l, "big-counts", "big_counts", map[string]int64{"def": 1}, "")
+	mustBindMap(t, l, "waits", "waits", map[string]time.Duration{"def": time.Second}, "")
 
 	if err := l.Load(); err != nil {
 		t.Fatalf("Load: %v", err)

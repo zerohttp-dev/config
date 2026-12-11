@@ -18,6 +18,9 @@ import (
 // ErrHelp is returned by Load when the user passes --help or -h.
 var ErrHelp = pflag.ErrHelp
 
+// ErrNotSet is returned by typed getters when a key has no effective value.
+var ErrNotSet = errors.New("config: value not set")
+
 // Option configures a Loader.
 type Option func(*Loader)
 
@@ -79,9 +82,10 @@ type MapElement interface {
 }
 
 type keySpec struct {
-	flag string
-	typ  reflect.Type
-	def  any
+	flag     string
+	typ      reflect.Type
+	def      any
+	explicit bool
 }
 
 type valueSource int
@@ -124,7 +128,6 @@ type Loader struct {
 	specs    map[string]keySpec
 	resolved map[string]resolvedValue
 	env      map[string]string
-	err      error
 
 	configPath string
 }
@@ -178,24 +181,20 @@ func (l *Loader) FlagSet() *pflag.FlagSet { return l.fs }
 // populated by Load.
 func (l *Loader) Args() []string { return l.fs.Args() }
 
-// Viper returns the underlying viper instance. Values on the instance are not
-// synchronized with the loader's resolved configuration.
-func (l *Loader) Viper() *viper.Viper { return l.v }
-
 // ConfigPath returns the path of the config file that was read, or an empty
 // string when no file was found. It is populated by Load.
 func (l *Loader) ConfigPath() string { return l.configPath }
 
-// Value registers a scalar flag and its config key. T is one of the types in
-// Scalar. time.Duration uses duration syntax such as 1s.
-func (l *Loader) Value[T Scalar](flag, key string, def T, usage string) {
-	l.registerScalar(flag, key, def, usage, reflect.TypeFor[T]())
+// Bind registers a scalar flag and its config key. T is one of the types in
+// Scalar. time.Duration uses duration syntax such as 1s. Bind returns an error
+// when the flag or key is already registered or the type is unsupported.
+func (l *Loader) Bind[T Scalar](flag, key string, def T, usage string) error {
+	return l.registerScalar(flag, key, def, usage, reflect.TypeFor[T](), true)
 }
 
-func (l *Loader) registerScalar(flag, key string, def any, usage string, typ reflect.Type) {
+func (l *Loader) registerScalar(flag, key string, def any, usage string, typ reflect.Type, explicit bool) error {
 	if l.fs.Lookup(flag) != nil {
-		l.addErr(fmt.Errorf("flag --%s is already registered", flag))
-		return
+		return fmt.Errorf("flag --%s is already registered", flag)
 	}
 
 	rv := reflect.ValueOf(def)
@@ -219,78 +218,23 @@ func (l *Loader) registerScalar(flag, key string, def any, usage string, typ ref
 	case reflect.Float32, reflect.Float64:
 		l.fs.Float64(flag, rv.Float(), usage)
 	default:
-		l.addErr(fmt.Errorf("config key %q has unsupported type %s", key, typ))
-		return
+		return fmt.Errorf("config key %q has unsupported type %s", key, typ)
 	}
 
-	l.bind(flag, key, typ, def)
+	return l.bind(flag, key, typ, def, explicit)
 }
 
-// TODO(v2): remove the typed scalar methods and getters covered by Value and
-// GetValue.
-
-// String registers a string flag and its config key.
-//
-// Deprecated: use Value[string] instead.
-func (l *Loader) String(flag, key, def, usage string) { l.Value(flag, key, def, usage) }
-
-// Bool registers a boolean flag and its config key.
-//
-// Deprecated: use Value[bool] instead.
-func (l *Loader) Bool(flag, key string, def bool, usage string) { l.Value(flag, key, def, usage) }
-
-// Int registers an integer flag and its config key.
-//
-// Deprecated: use Value[int] instead.
-func (l *Loader) Int(flag, key string, def int, usage string) { l.Value(flag, key, def, usage) }
-
-// Int64 registers a 64-bit integer flag and its config key.
-//
-// Deprecated: use Value[int64] instead.
-func (l *Loader) Int64(flag, key string, def int64, usage string) { l.Value(flag, key, def, usage) }
-
-// Uint registers an unsigned integer flag and its config key.
-//
-// Deprecated: use Value[uint] instead.
-func (l *Loader) Uint(flag, key string, def uint, usage string) { l.Value(flag, key, def, usage) }
-
-// Uint64 registers a 64-bit unsigned integer flag and its config key.
-//
-// Deprecated: use Value[uint64] instead.
-func (l *Loader) Uint64(flag, key string, def uint64, usage string) {
-	l.Value(flag, key, def, usage)
+// BindSlice registers a comma-separated slice flag and its config key. T is
+// one of the types in SliceElement. []time.Duration uses duration syntax such
+// as 1s. BindSlice returns an error when the flag or key is already registered
+// or the element type is unsupported.
+func (l *Loader) BindSlice[T SliceElement](flag, key string, def []T, usage string) error {
+	return l.registerSlice(flag, key, def, usage, reflect.SliceOf(reflect.TypeFor[T]()), true)
 }
 
-// Float64 registers a floating-point flag and its config key.
-//
-// Deprecated: use Value[float64] instead.
-func (l *Loader) Float64(flag, key string, def float64, usage string) {
-	l.Value(flag, key, def, usage)
-}
-
-// Duration registers a duration flag and its config key.
-//
-// Deprecated: use Value[time.Duration] instead.
-func (l *Loader) Duration(flag, key string, def time.Duration, usage string) {
-	l.Value(flag, key, def, usage)
-}
-
-// StringSlice registers a comma-separated string slice flag and its config
-// key.
-func (l *Loader) StringSlice(flag, key string, def []string, usage string) {
-	l.Slice(flag, key, def, usage)
-}
-
-// Slice registers a comma-separated slice flag and its config key. T is one of
-// the types in SliceElement. []time.Duration uses duration syntax such as 1s.
-func (l *Loader) Slice[T SliceElement](flag, key string, def []T, usage string) {
-	l.registerSlice(flag, key, def, usage, reflect.SliceOf(reflect.TypeFor[T]()))
-}
-
-func (l *Loader) registerSlice(flag, key string, def any, usage string, typ reflect.Type) {
+func (l *Loader) registerSlice(flag, key string, def any, usage string, typ reflect.Type, explicit bool) error {
 	if l.fs.Lookup(flag) != nil {
-		l.addErr(fmt.Errorf("flag --%s is already registered", flag))
-		return
+		return fmt.Errorf("flag --%s is already registered", flag)
 	}
 
 	rv := reflect.ValueOf(def)
@@ -353,31 +297,37 @@ func (l *Loader) registerSlice(flag, key string, def any, usage string, typ refl
 		}
 		l.fs.Float64Slice(flag, values, usage)
 	default:
-		l.addErr(fmt.Errorf("config key %q has unsupported slice element type %s", key, elem))
-		return
+		return fmt.Errorf("config key %q has unsupported slice element type %s", key, elem)
 	}
 
-	l.bind(flag, key, typ, def)
+	return l.bind(flag, key, typ, def, explicit)
 }
 
-// StringMap registers a string-keyed map flag and its config key. T is one of
+// BindMap registers a string-keyed map flag and its config key. T is one of
 // the types in MapElement. time.Duration values have no flag and are left to
-// the config file, environment, or default.
-func (l *Loader) StringMap[T MapElement](flag, key string, def map[string]T, usage string) {
-	l.registerMap(flag, key, def, usage, reflect.MapOf(reflect.TypeFor[string](), reflect.TypeFor[T]()))
+// the config file, environment, or default. BindMap returns an error when the
+// flag or key is already registered or the value type is unsupported.
+func (l *Loader) BindMap[T MapElement](flag, key string, def map[string]T, usage string) error {
+	return l.registerMap(flag, key, def, usage, reflect.MapOf(reflect.TypeFor[string](), reflect.TypeFor[T]()), true)
 }
 
-func (l *Loader) registerMap(flag, key string, def any, usage string, typ reflect.Type) {
+func (l *Loader) registerMap(flag, key string, def any, usage string, typ reflect.Type, explicit bool) error {
 	elem := typ.Elem()
 	if elem == durationType {
-		if def != nil {
-			l.v.SetDefault(normalizeKey(key), def)
+		key = normalizeKey(key)
+		if existing, ok := l.specs[key]; ok {
+			if existing.explicit || !explicit {
+				return fmt.Errorf("config key %q is already registered by flag %q", key, existing.flag)
+			}
 		}
-		return
+		l.specs[key] = keySpec{typ: typ, def: def, explicit: explicit}
+		if def != nil {
+			l.v.SetDefault(key, def)
+		}
+		return nil
 	}
 	if l.fs.Lookup(flag) != nil {
-		l.addErr(fmt.Errorf("flag --%s is already registered", flag))
-		return
+		return fmt.Errorf("flag --%s is already registered", flag)
 	}
 
 	rv := reflect.ValueOf(def)
@@ -401,35 +351,32 @@ func (l *Loader) registerMap(flag, key string, def any, usage string, typ reflec
 		}
 		l.fs.StringToInt64(flag, values, usage)
 	default:
-		l.addErr(fmt.Errorf("config key %q has unsupported map value type %s", key, elem))
-		return
+		return fmt.Errorf("config key %q has unsupported map value type %s", key, elem)
 	}
 
-	l.bind(flag, key, typ, def)
+	return l.bind(flag, key, typ, def, explicit)
 }
 
-func (l *Loader) bind(flag, key string, typ reflect.Type, def any) {
+func (l *Loader) bind(flag, key string, typ reflect.Type, def any, explicit bool) error {
 	key = normalizeKey(key)
-	if existing, ok := l.specs[key]; ok && existing.flag != flag {
-		l.addErr(fmt.Errorf("config key %q is already registered by flag %q", key, existing.flag))
-		return
+	if existing, ok := l.specs[key]; ok {
+		if existing.explicit || !explicit {
+			return fmt.Errorf("config key %q is already registered by flag %q", key, existing.flag)
+		}
+		// An explicit registration replaces a spec derived from Register.
 	}
 
 	f := l.fs.Lookup(flag)
 	if f == nil {
-		l.addErr(fmt.Errorf("flag %q is not registered", flag))
-		return
+		return fmt.Errorf("flag %q is not registered", flag)
 	}
 
-	l.specs[key] = keySpec{flag: flag, typ: typ, def: def}
+	l.specs[key] = keySpec{flag: flag, typ: typ, def: def, explicit: explicit}
 	l.v.SetDefault(key, def)
 	if err := l.v.BindPFlag(key, f); err != nil {
-		l.addErr(fmt.Errorf("bind %s to --%s: %w", key, flag, err))
+		return fmt.Errorf("bind %s to --%s: %w", key, flag, err)
 	}
-}
-
-func (l *Loader) addErr(err error) {
-	l.err = errors.Join(l.err, err)
+	return nil
 }
 
 // Load parses the flags, reads the config file, and resolves every registered
@@ -439,13 +386,10 @@ func (l *Loader) addErr(err error) {
 // The config file is selected by --config, then <PREFIX>_CONFIG, then a file
 // named after WithConfigName with the configured type's extension in the
 // configured search paths. For YAML both .yaml and .yml are searched, in that
-// order, and both are accepted for an explicit file. A missing searched file is
+// order, and both are accepted for an explicit file. An explicit file without
+// an extension is read using the configured type. A missing searched file is
 // ignored.
 func (l *Loader) Load() error {
-	if l.err != nil {
-		return l.err
-	}
-
 	if err := l.fs.Parse(l.args); err != nil {
 		return fmt.Errorf("parse flags: %w", err)
 	}
@@ -488,7 +432,7 @@ func (l *Loader) Load() error {
 
 func (l *Loader) readConfig(path string) error {
 	ext := strings.TrimPrefix(strings.ToLower(filepath.Ext(path)), ".")
-	if !slices.Contains(l.configExtensions(), ext) {
+	if ext != "" && !slices.Contains(l.configExtensions(), ext) {
 		return fmt.Errorf("config file %q must have a %s extension", path, l.extensionDescription())
 	}
 
@@ -657,23 +601,21 @@ func (l *Loader) valueError(key string, source valueSource, err error) error {
 	return fmt.Errorf("%s: %w", key, err)
 }
 
-// TODO(v2): rename Get to Raw and reserve Get for generic typed access.
-
-// Get returns the effective value for key. Environment values are returned as
-// their raw strings; typed getters decode them.
-func (l *Loader) Get(key string) any {
+// Raw returns the effective value for key and whether it is set. Environment
+// values are returned as their raw strings; typed getters decode them.
+func (l *Loader) Raw(key string) (any, bool) {
 	value, _ := l.lookup(key)
-	return value
+	return value, value != nil
 }
 
-// GetValue returns the effective scalar value for key. T is one of the types in
-// Scalar. An error is returned when the effective value cannot be converted to
-// T without truncation.
-func (l *Loader) GetValue[T Scalar](key string) (T, error) {
+// Get returns the effective scalar value for key. T is one of the types in
+// Scalar. Get returns ErrNotSet when the key has no effective value. An error
+// is returned when the value cannot be converted to T without truncation.
+func (l *Loader) Get[T Scalar](key string) (T, error) {
 	var zero T
 	raw, source := l.lookup(key)
 	if raw == nil {
-		return zero, nil
+		return zero, ErrNotSet
 	}
 	value, err := convertScalarTo(reflect.TypeFor[T](), raw)
 	if err != nil {
@@ -682,83 +624,12 @@ func (l *Loader) GetValue[T Scalar](key string) (T, error) {
 	return value.Interface().(T), nil
 }
 
-// GetString returns the effective string value for key.
-//
-// Deprecated: use GetValue[string] instead.
-func (l *Loader) GetString(key string) string {
-	value, _ := l.GetValue[string](key)
-	return value
-}
-
-// GetBool returns the effective boolean value for key.
-//
-// Deprecated: use GetValue[bool] instead.
-func (l *Loader) GetBool(key string) bool {
-	value, _ := l.GetValue[bool](key)
-	return value
-}
-
-// GetInt returns the effective integer value for key.
-//
-// Deprecated: use GetValue[int] instead.
-func (l *Loader) GetInt(key string) int {
-	value, _ := l.GetValue[int](key)
-	return value
-}
-
-// GetInt64 returns the effective 64-bit integer value for key.
-//
-// Deprecated: use GetValue[int64] instead.
-func (l *Loader) GetInt64(key string) int64 {
-	value, _ := l.GetValue[int64](key)
-	return value
-}
-
-// GetUint returns the effective unsigned integer value for key.
-//
-// Deprecated: use GetValue[uint] instead.
-func (l *Loader) GetUint(key string) uint {
-	value, _ := l.GetValue[uint](key)
-	return value
-}
-
-// GetUint64 returns the effective 64-bit unsigned integer value for key.
-//
-// Deprecated: use GetValue[uint64] instead.
-func (l *Loader) GetUint64(key string) uint64 {
-	value, _ := l.GetValue[uint64](key)
-	return value
-}
-
-// GetFloat64 returns the effective floating-point value for key.
-//
-// Deprecated: use GetValue[float64] instead.
-func (l *Loader) GetFloat64(key string) float64 {
-	value, _ := l.GetValue[float64](key)
-	return value
-}
-
-// GetDuration returns the effective duration value for key.
-//
-// Deprecated: use GetValue[time.Duration] instead.
-func (l *Loader) GetDuration(key string) time.Duration {
-	value, _ := l.GetValue[time.Duration](key)
-	return value
-}
-
-// GetStringSlice returns the effective string slice value for key. Comma
-// separated environment variables are split, matching the flag syntax, and
-// JSON arrays are accepted.
-func (l *Loader) GetStringSlice(key string) ([]string, error) {
-	return l.GetSlice[string](key)
-}
-
 // GetSlice returns the effective slice value for key. T is one of the types in
-// SliceElement.
+// SliceElement. GetSlice returns ErrNotSet when the key has no effective value.
 func (l *Loader) GetSlice[T SliceElement](key string) ([]T, error) {
 	raw, source := l.lookup(key)
 	if raw == nil {
-		return nil, nil
+		return nil, ErrNotSet
 	}
 	items, err := sliceItems(reflect.TypeFor[T](), raw)
 	if err != nil {
@@ -776,11 +647,12 @@ func (l *Loader) GetSlice[T SliceElement](key string) ([]T, error) {
 }
 
 // GetStringMap returns the effective string-keyed map value for key. T is one
-// of the types in MapElement.
+// of the types in MapElement. GetStringMap returns ErrNotSet when the key has
+// no effective value.
 func (l *Loader) GetStringMap[T MapElement](key string) (map[string]T, error) {
 	raw, source := l.lookup(key)
 	if raw == nil {
-		return nil, nil
+		return nil, ErrNotSet
 	}
 	values, err := mapItems(reflect.TypeFor[T](), raw)
 	if err != nil {

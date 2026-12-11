@@ -56,8 +56,8 @@ path = "/users"
 	t.Setenv("APP_TRACER_SERVICE_NAME", "env-service")
 
 	l := New("app", WithArgs())
-	l.String("addr", "server.addr", ":8080", "HTTP listen address")
-	l.Bool("tracer-enabled", "tracer.enabled", false, "enable tracing")
+	mustBind(t, l, "addr", "server.addr", ":8080", "HTTP listen address")
+	mustBind(t, l, "tracer-enabled", "tracer.enabled", false, "enable tracing")
 
 	if err := l.Load(); err != nil {
 		t.Fatalf("Load: %v", err)
@@ -95,7 +95,7 @@ func TestUnmarshalUsesFlagDefault(t *testing.T) {
 	isolate(t)
 
 	l := New("app", WithArgs())
-	l.String("tracer-service-name", "tracer.service_name", "default-service", "service name")
+	mustBind(t, l, "tracer-service-name", "tracer.service_name", "default-service", "service name")
 
 	if err := l.Load(); err != nil {
 		t.Fatalf("Load: %v", err)
@@ -115,7 +115,7 @@ func TestUnmarshalFlagOverridesEnvironment(t *testing.T) {
 	t.Setenv("APP_TRACER_SERVICE_NAME", "env-service")
 
 	l := New("app", WithArgs("--tracer-service-name", "flag-service"))
-	l.String("tracer-service-name", "tracer.service_name", "default-service", "service name")
+	mustBind(t, l, "tracer-service-name", "tracer.service_name", "default-service", "service name")
 
 	if err := l.Load(); err != nil {
 		t.Fatalf("Load: %v", err)
@@ -189,7 +189,7 @@ func TestUnmarshalSliceFlagOverridesEnvironment(t *testing.T) {
 	t.Setenv("APP_CACHE_VARY", "env-a,env-b")
 
 	l := New("app", WithArgs("--vary", "flag-a,flag-b"))
-	l.StringSlice("vary", "cache.vary", nil, "vary headers")
+	mustBindSlice(t, l, "vary", "cache.vary", []string(nil), "vary headers")
 	if err := l.Load(); err != nil {
 		t.Fatalf("Load: %v", err)
 	}
