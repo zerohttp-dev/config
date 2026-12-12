@@ -32,21 +32,33 @@ jobs:
         env:
           INPUT_TAG: ${{ inputs.tag }}
         run: |
+          set -euo pipefail
           if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
             tag="$INPUT_TAG"
           else
             tag="$GITHUB_REF_NAME"
           fi
 
-          if [[ ! "$tag" =~ ^v2\.[0-9]+\.[0-9]+($|[.-]) ]]; then
-            echo "::error::Tag $tag must be a v2 semantic version"
+          module=$(awk '$1 == "module" { print $2; exit }' go.mod)
+          if [[ -z "$module" ]]; then
+            echo "::error::go.mod has no module directive"
             exit 1
           fi
 
-          expected="module go.zerohttp.dev/config/v2"
-          actual="$(head -n 1 go.mod)"
-          if [[ "$actual" != "$expected" ]]; then
-            echo "::error::go.mod declares '$actual', expected '$expected'"
+          if [[ ! "$tag" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::unsupported tag format: $tag"
+            exit 1
+          fi
+          tag_major="${BASH_REMATCH[1]}"
+
+          if [[ "$module" =~ /v([0-9]+)$ ]]; then
+            module_major="${BASH_REMATCH[1]}"
+            if [[ "$tag_major" != "$module_major" ]]; then
+              echo "::error::tag $tag has major v$tag_major, but module $module requires v$module_major"
+              exit 1
+            fi
+          elif [[ "$tag_major" != "0" && "$tag_major" != "1" ]]; then
+            echo "::error::tag $tag has major v$tag_major, but module $module has no /vN suffix"
             exit 1
           fi
 
