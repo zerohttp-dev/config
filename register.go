@@ -17,8 +17,9 @@ var durationType = reflect.TypeFor[time.Duration]()
 // slice and map types have no flags, but their non-nil defaults are registered
 // and Unmarshal reads them from the environment where possible.
 //
-// Flag names default to the mapstructure key with dots and underscores replaced
-// by hyphens, so server.metrics_enabled becomes --server-metrics-enabled. Use
+// Flag names default to the lower-cased mapstructure key with dots and
+// underscores replaced by hyphens, so server.metrics_enabled becomes
+// --server-metrics-enabled. Use
 // `flag:"name"` to override the name, `flag:"-"` to skip the flag, and
 // `usage:"..."` for the flag description. A skipped supported field still
 // contributes its default. On a nested struct, `flag:"-"` skips flags for the
@@ -232,7 +233,7 @@ func (l *Loader) setDefault(key string, fv reflect.Value) {
 }
 
 func fieldFlag(field reflect.StructField, key string) (name, usage string, skip bool) {
-	name = strings.NewReplacer(".", "-", "_", "-").Replace(key)
+	name = strings.ToLower(strings.NewReplacer(".", "-", "_", "-").Replace(key))
 	usage = field.Tag.Get("usage")
 
 	if tag, ok := field.Tag.Lookup("flag"); ok {

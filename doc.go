@@ -79,14 +79,14 @@
 //	labels, err := loader.GetStringMap[string]("labels")
 //
 // Register creates a flag and default for every supported scalar field and for
-// string slices. Names default to the mapstructure key with dots and
-// underscores replaced by hyphens, so server.metrics_enabled becomes
-// --server-metrics-enabled. Use flag:"name" to override a name, flag:"-" to
-// skip a flag, and usage:"..." for help text. A skipped supported field keeps
-// its default, and flag:"-" on a nested struct skips flags for that whole
-// subtree. Explicit registrations can be mixed with Register, and an
-// explicitly registered key wins regardless of registration order. Recursive struct types are rejected with an
-// error.
+// the supported slice and map types listed in [Loader.Register]. Names default
+// to the lower-cased mapstructure key with dots and underscores replaced by
+// hyphens, so server.metrics_enabled becomes --server-metrics-enabled. Use
+// flag:"name" to override a name, flag:"-" to skip a flag, and usage:"..." for
+// help text. A skipped supported field keeps its default, and flag:"-" on a
+// nested struct skips flags for that whole subtree. Explicit registrations can
+// be mixed with Register, and an explicitly registered key wins regardless of
+// registration order. Recursive struct types are rejected with an error.
 //
 // Environment variables use the upper-cased application name as a prefix and
 // the dotted TOML key with dots replaced by underscores, so server.addr reads
@@ -118,6 +118,15 @@
 // config.yaml and config.yml are both accepted and config.yaml is preferred.
 // An explicit file with an unrecognized extension is rejected, while an
 // extensionless explicit file is read using the configured type.
+//
+// Load rejects an empty application name. WithStrict makes Load reject config
+// file keys that were not registered, and WithRequireConfigFile makes a
+// missing config file an error. WithConfigFile sets an explicit path between
+// APP_CONFIG and the search paths, and WithSearchPath appends to the search
+// paths. WithShorthand assigns a one-character shorthand to a registered flag.
+// WithConfigFilePermissionCheck makes Load reject a config file that is
+// accessible to group or other users. ConfigPath reports the file that was
+// read.
 //
 // Alternatively, pass a flag set the application already built with
 // WithFlagSet.
