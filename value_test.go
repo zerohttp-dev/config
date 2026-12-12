@@ -345,8 +345,21 @@ func TestNumericOverflow(t *testing.T) {
 		mustBind(t, l, "small", "small", int8(0), "")
 
 		err := l.Load()
-		if err == nil || !strings.Contains(err.Error(), "overflows int8") {
-			t.Fatalf("Load error = %v, want int8 overflow error", err)
+		if err == nil || !strings.Contains(err.Error(), "small") ||
+			!strings.Contains(err.Error(), "invalid argument") {
+			t.Fatalf("Load error = %v, want int8 flag rejection", err)
+		}
+	})
+
+	t.Run("unsigned flag", func(t *testing.T) {
+		isolate(t)
+		l := New("app", WithArgs("--small", "256"))
+		mustBind(t, l, "small", "small", uint8(0), "")
+
+		err := l.Load()
+		if err == nil || !strings.Contains(err.Error(), "small") ||
+			!strings.Contains(err.Error(), "invalid argument") {
+			t.Fatalf("Load error = %v, want uint8 flag rejection", err)
 		}
 	})
 

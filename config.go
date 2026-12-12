@@ -63,7 +63,45 @@ func WithFlagSet(fs *pflag.FlagSet) Option {
 	return func(l *Loader) { l.fs = fs }
 }
 
-// Scalar is the set of scalar types accepted by Value and GetValue.
+// WithConfigFile sets the config file path used when --config and
+// <PREFIX>_CONFIG are not set. The path is read as-is; it is not searched.
+func WithConfigFile(path string) Option {
+	return func(l *Loader) { l.configFile = path }
+}
+
+// WithSearchPath appends paths to the config file search paths. Apply it after
+// [WithSearchPaths] when replacing the defaults first.
+func WithSearchPath(paths ...string) Option {
+	return func(l *Loader) { l.searchPaths = append(l.searchPaths, paths...) }
+}
+
+// WithStrict makes Load return an error when the config file contains a key
+// that was not registered with Bind, BindSlice, BindMap, or Register.
+func WithStrict() Option {
+	return func(l *Loader) { l.strict = true }
+}
+
+// WithRequireConfigFile makes Load return an error when no config file is
+// found.
+func WithRequireConfigFile() Option {
+	return func(l *Loader) { l.requireConfigFile = true }
+}
+
+// WithConfigFilePermissionCheck makes Load return an error when the config
+// file is readable or writable by group or other users. The check is skipped
+// on Windows, where file modes are synthesized.
+func WithConfigFilePermissionCheck() Option {
+	return func(l *Loader) { l.checkConfigPermissions = true }
+}
+
+// WithShorthand sets a one-character shorthand for a flag registered by Bind,
+// BindSlice, BindMap, or Register. The flag must be registered after the
+// option is applied.
+func WithShorthand(flag, shorthand string) Option {
+	return func(l *Loader) { l.shorthands[flag] = shorthand }
+}
+
+// Scalar is the set of scalar types accepted by Bind and Get.
 type Scalar interface {
 	~string | ~bool |
 		~int | ~int8 | ~int16 | ~int32 | ~int64 |
@@ -71,12 +109,12 @@ type Scalar interface {
 		~float32 | ~float64
 }
 
-// SliceElement is the set of element types accepted by Slice and GetSlice.
+// SliceElement is the set of element types accepted by BindSlice and GetSlice.
 type SliceElement interface {
 	~string | ~bool | ~int | ~int32 | ~int64 | ~uint | ~float32 | ~float64
 }
 
-// MapElement is the set of value types accepted by StringMap and GetStringMap.
+// MapElement is the set of value types accepted by BindMap and GetStringMap.
 type MapElement interface {
 	~string | ~int | ~int64
 }
@@ -124,6 +162,12 @@ type Loader struct {
 	args        []string
 	fs          *pflag.FlagSet
 	v           *viper.Viper
+	shorthands  map[string]string
+
+	strict                 bool
+	requireConfigFile      bool
+	checkConfigPermissions bool
+	configFile             string
 
 	specs    map[string]keySpec
 	resolved map[string]resolvedValue
@@ -141,6 +185,7 @@ func New(appName string, opts ...Option) *Loader {
 		configType:  "toml",
 		searchPaths: []string{".", "/etc/" + appName + "/", "$HOME/.config/" + appName},
 		args:        os.Args[1:],
+		shorthands:  make(map[string]string),
 		specs:       make(map[string]keySpec),
 		resolved:    make(map[string]resolvedValue),
 	}
@@ -168,10 +213,14 @@ func (l *Loader) AppName() string { return l.appName }
 // EnvPrefix returns the environment variable prefix.
 func (l *Loader) EnvPrefix() string { return l.envPrefix }
 
-// EnvName returns the environment variable name for a config key.
+// EnvName returns the environment variable name for a config key. An empty
+// prefix returns the key without a leading underscore.
 func (l *Loader) EnvName(key string) string {
-	key = strings.ReplaceAll(strings.ToLower(key), ".", "_")
-	return l.envPrefix + "_" + strings.ToUpper(key)
+	key = strings.ToUpper(strings.ReplaceAll(strings.ToLower(key), ".", "_"))
+	if l.envPrefix == "" {
+		return key
+	}
+	return l.envPrefix + "_" + key
 }
 
 // FlagSet returns the loader's flag set.
@@ -196,32 +245,65 @@ func (l *Loader) registerScalar(flag, key string, def any, usage string, typ ref
 	if l.fs.Lookup(flag) != nil {
 		return fmt.Errorf("flag --%s is already registered", flag)
 	}
+	shorthand, err := l.shorthandFor(flag)
+	if err != nil {
+		return err
+	}
 
 	rv := reflect.ValueOf(def)
 	switch typ.Kind() {
 	case reflect.String:
-		l.fs.String(flag, rv.String(), usage)
+		l.fs.StringP(flag, shorthand, rv.String(), usage)
 	case reflect.Bool:
-		l.fs.Bool(flag, rv.Bool(), usage)
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32:
-		l.fs.Int(flag, int(rv.Int()), usage)
+		l.fs.BoolP(flag, shorthand, rv.Bool(), usage)
+	case reflect.Int:
+		l.fs.IntP(flag, shorthand, int(rv.Int()), usage)
+	case reflect.Int8:
+		l.fs.Int8P(flag, shorthand, int8(rv.Int()), usage)
+	case reflect.Int16:
+		l.fs.Int16P(flag, shorthand, int16(rv.Int()), usage)
+	case reflect.Int32:
+		l.fs.Int32P(flag, shorthand, int32(rv.Int()), usage)
 	case reflect.Int64:
 		if typ == durationType {
-			l.fs.Duration(flag, time.Duration(rv.Int()), usage)
+			l.fs.DurationP(flag, shorthand, time.Duration(rv.Int()), usage)
 		} else {
-			l.fs.Int64(flag, rv.Int(), usage)
+			l.fs.Int64P(flag, shorthand, rv.Int(), usage)
 		}
-	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32:
-		l.fs.Uint(flag, uint(rv.Uint()), usage)
+	case reflect.Uint:
+		l.fs.UintP(flag, shorthand, uint(rv.Uint()), usage)
+	case reflect.Uint8:
+		l.fs.Uint8P(flag, shorthand, uint8(rv.Uint()), usage)
+	case reflect.Uint16:
+		l.fs.Uint16P(flag, shorthand, uint16(rv.Uint()), usage)
+	case reflect.Uint32:
+		l.fs.Uint32P(flag, shorthand, uint32(rv.Uint()), usage)
 	case reflect.Uint64:
-		l.fs.Uint64(flag, rv.Uint(), usage)
-	case reflect.Float32, reflect.Float64:
-		l.fs.Float64(flag, rv.Float(), usage)
+		l.fs.Uint64P(flag, shorthand, rv.Uint(), usage)
+	case reflect.Float32:
+		l.fs.Float32P(flag, shorthand, float32(rv.Float()), usage)
+	case reflect.Float64:
+		l.fs.Float64P(flag, shorthand, rv.Float(), usage)
 	default:
 		return fmt.Errorf("config key %q has unsupported type %s", key, typ)
 	}
 
 	return l.bind(flag, key, typ, def, explicit)
+}
+
+// shorthandFor validates and returns the configured shorthand for flag.
+func (l *Loader) shorthandFor(flag string) (string, error) {
+	shorthand := l.shorthands[flag]
+	if shorthand == "" {
+		return "", nil
+	}
+	if len(shorthand) != 1 || shorthand == "-" {
+		return "", fmt.Errorf("shorthand %q for --%s must be a single character", shorthand, flag)
+	}
+	if existing := l.fs.ShorthandLookup(shorthand); existing != nil && existing.Name != flag {
+		return "", fmt.Errorf("shorthand -%s for --%s is already used by --%s", shorthand, flag, existing.Name)
+	}
+	return shorthand, nil
 }
 
 // BindSlice registers a comma-separated slice flag and its config key. T is
@@ -236,6 +318,10 @@ func (l *Loader) registerSlice(flag, key string, def any, usage string, typ refl
 	if l.fs.Lookup(flag) != nil {
 		return fmt.Errorf("flag --%s is already registered", flag)
 	}
+	shorthand, err := l.shorthandFor(flag)
+	if err != nil {
+		return err
+	}
 
 	rv := reflect.ValueOf(def)
 	elem := typ.Elem()
@@ -245,57 +331,57 @@ func (l *Loader) registerSlice(flag, key string, def any, usage string, typ refl
 		for i := range values {
 			values[i] = rv.Index(i).String()
 		}
-		l.fs.StringSlice(flag, values, usage)
+		l.fs.StringSliceP(flag, shorthand, values, usage)
 	case reflect.Bool:
 		values := make([]bool, rv.Len())
 		for i := range values {
 			values[i] = rv.Index(i).Bool()
 		}
-		l.fs.BoolSlice(flag, values, usage)
+		l.fs.BoolSliceP(flag, shorthand, values, usage)
 	case reflect.Int:
 		values := make([]int, rv.Len())
 		for i := range values {
 			values[i] = int(rv.Index(i).Int())
 		}
-		l.fs.IntSlice(flag, values, usage)
+		l.fs.IntSliceP(flag, shorthand, values, usage)
 	case reflect.Int32:
 		values := make([]int32, rv.Len())
 		for i := range values {
 			values[i] = int32(rv.Index(i).Int())
 		}
-		l.fs.Int32Slice(flag, values, usage)
+		l.fs.Int32SliceP(flag, shorthand, values, usage)
 	case reflect.Int64:
 		if elem == durationType {
 			values := make([]time.Duration, rv.Len())
 			for i := range values {
 				values[i] = time.Duration(rv.Index(i).Int())
 			}
-			l.fs.DurationSlice(flag, values, usage)
+			l.fs.DurationSliceP(flag, shorthand, values, usage)
 		} else {
 			values := make([]int64, rv.Len())
 			for i := range values {
 				values[i] = rv.Index(i).Int()
 			}
-			l.fs.Int64Slice(flag, values, usage)
+			l.fs.Int64SliceP(flag, shorthand, values, usage)
 		}
 	case reflect.Uint:
 		values := make([]uint, rv.Len())
 		for i := range values {
 			values[i] = uint(rv.Index(i).Uint())
 		}
-		l.fs.UintSlice(flag, values, usage)
+		l.fs.UintSliceP(flag, shorthand, values, usage)
 	case reflect.Float32:
 		values := make([]float32, rv.Len())
 		for i := range values {
 			values[i] = float32(rv.Index(i).Float())
 		}
-		l.fs.Float32Slice(flag, values, usage)
+		l.fs.Float32SliceP(flag, shorthand, values, usage)
 	case reflect.Float64:
 		values := make([]float64, rv.Len())
 		for i := range values {
 			values[i] = rv.Index(i).Float()
 		}
-		l.fs.Float64Slice(flag, values, usage)
+		l.fs.Float64SliceP(flag, shorthand, values, usage)
 	default:
 		return fmt.Errorf("config key %q has unsupported slice element type %s", key, elem)
 	}
@@ -329,6 +415,10 @@ func (l *Loader) registerMap(flag, key string, def any, usage string, typ reflec
 	if l.fs.Lookup(flag) != nil {
 		return fmt.Errorf("flag --%s is already registered", flag)
 	}
+	shorthand, err := l.shorthandFor(flag)
+	if err != nil {
+		return err
+	}
 
 	rv := reflect.ValueOf(def)
 	switch elem.Kind() {
@@ -337,19 +427,19 @@ func (l *Loader) registerMap(flag, key string, def any, usage string, typ reflec
 		for _, k := range rv.MapKeys() {
 			values[k.String()] = rv.MapIndex(k).String()
 		}
-		l.fs.StringToString(flag, values, usage)
+		l.fs.StringToStringP(flag, shorthand, values, usage)
 	case reflect.Int:
 		values := make(map[string]int, rv.Len())
 		for _, k := range rv.MapKeys() {
 			values[k.String()] = int(rv.MapIndex(k).Int())
 		}
-		l.fs.StringToInt(flag, values, usage)
+		l.fs.StringToIntP(flag, shorthand, values, usage)
 	case reflect.Int64:
 		values := make(map[string]int64, rv.Len())
 		for _, k := range rv.MapKeys() {
 			values[k.String()] = rv.MapIndex(k).Int()
 		}
-		l.fs.StringToInt64(flag, values, usage)
+		l.fs.StringToInt64P(flag, shorthand, values, usage)
 	default:
 		return fmt.Errorf("config key %q has unsupported map value type %s", key, elem)
 	}
@@ -383,13 +473,20 @@ func (l *Loader) bind(flag, key string, typ reflect.Type, def any, explicit bool
 // value. Resolution errors, including values that overflow their type, are
 // returned. Values remain available through the Get methods.
 //
-// The config file is selected by --config, then <PREFIX>_CONFIG, then a file
-// named after WithConfigName with the configured type's extension in the
-// configured search paths. For YAML both .yaml and .yml are searched, in that
-// order, and both are accepted for an explicit file. An explicit file without
-// an extension is read using the configured type. A missing searched file is
-// ignored.
+// The config file is selected by --config, then <PREFIX>_CONFIG, then
+// WithConfigFile, then a file named after WithConfigName with the configured
+// type's extension in the configured search paths. For YAML both .yaml and
+// .yml are searched, in that order, and both are accepted for an explicit
+// file. An explicit file without an extension is read using the configured
+// type. A missing searched file is ignored unless WithRequireConfigFile is
+// set. WithStrict rejects config file keys that were not registered.
+//
+// Load returns an error when the application name is empty.
 func (l *Loader) Load() error {
+	if l.appName == "" {
+		return fmt.Errorf("config: application name must not be empty")
+	}
+
 	if err := l.fs.Parse(l.args); err != nil {
 		return fmt.Errorf("parse flags: %w", err)
 	}
@@ -398,8 +495,11 @@ func (l *Loader) Load() error {
 		return fmt.Errorf("--config flag must be a string")
 	}
 	path, _ := l.fs.GetString("config")
-	if path == "" {
+	if path == "" && l.envPrefix != "" {
 		path = os.Getenv(l.envPrefix + "_CONFIG")
+	}
+	if path == "" {
+		path = l.configFile
 	}
 
 	l.env = snapshotEnv()
@@ -407,13 +507,27 @@ func (l *Loader) Load() error {
 	if path == "" {
 		path = l.findConfigFile()
 	}
+	if path == "" && l.requireConfigFile {
+		return fmt.Errorf("config: no config file found in search paths %v", l.searchPaths)
+	}
 	if path != "" {
 		if err := l.readConfig(path); err != nil {
 			return err
 		}
+		if l.checkConfigPermissions {
+			if err := checkConfigFilePermissions(path); err != nil {
+				return err
+			}
+		}
 	}
 
 	l.configPath = l.v.ConfigFileUsed()
+
+	if l.strict {
+		if err := l.validateUnknownKeys(); err != nil {
+			return err
+		}
+	}
 
 	if err := l.validateEnvNames(); err != nil {
 		return err
@@ -428,6 +542,51 @@ func (l *Loader) Load() error {
 	}
 
 	return nil
+}
+
+// validateUnknownKeys rejects config file keys that have no registered spec.
+// Parent keys that contain registered children and children of registered maps
+// are allowed.
+func (l *Loader) validateUnknownKeys() error {
+	var unknown []string
+	for _, key := range l.v.AllKeys() {
+		if !l.v.InConfig(key) {
+			continue
+		}
+		if !l.isRegisteredKey(normalizeKey(key)) {
+			unknown = append(unknown, key)
+		}
+	}
+	if len(unknown) == 0 {
+		return nil
+	}
+	slices.Sort(unknown)
+	return fmt.Errorf("config file %q contains unknown keys: %s", l.configPath, strings.Join(unknown, ", "))
+}
+
+// isRegisteredKey reports whether key is a registered spec, a child of a
+// registered map, or a parent of registered specs.
+func (l *Loader) isRegisteredKey(key string) bool {
+	if _, ok := l.specs[key]; ok {
+		return true
+	}
+	for parent := key; ; {
+		idx := strings.LastIndex(parent, ".")
+		if idx < 0 {
+			break
+		}
+		parent = parent[:idx]
+		if spec, ok := l.specs[parent]; ok && spec.typ.Kind() == reflect.Map {
+			return true
+		}
+	}
+	prefix := key + "."
+	for specKey := range l.specs {
+		if strings.HasPrefix(specKey, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 func (l *Loader) readConfig(path string) error {
@@ -576,15 +735,29 @@ func (l *Loader) flagValue(spec keySpec) (any, error) {
 			return l.fs.GetString(spec.flag)
 		case reflect.Bool:
 			return l.fs.GetBool(spec.flag)
-		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32:
+		case reflect.Int:
 			return l.fs.GetInt(spec.flag)
+		case reflect.Int8:
+			return l.fs.GetInt8(spec.flag)
+		case reflect.Int16:
+			return l.fs.GetInt16(spec.flag)
+		case reflect.Int32:
+			return l.fs.GetInt32(spec.flag)
 		case reflect.Int64:
 			return l.fs.GetInt64(spec.flag)
-		case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32:
+		case reflect.Uint:
 			return l.fs.GetUint(spec.flag)
+		case reflect.Uint8:
+			return l.fs.GetUint8(spec.flag)
+		case reflect.Uint16:
+			return l.fs.GetUint16(spec.flag)
+		case reflect.Uint32:
+			return l.fs.GetUint32(spec.flag)
 		case reflect.Uint64:
 			return l.fs.GetUint64(spec.flag)
-		case reflect.Float32, reflect.Float64:
+		case reflect.Float32:
+			return l.fs.GetFloat32(spec.flag)
+		case reflect.Float64:
 			return l.fs.GetFloat64(spec.flag)
 		}
 	}
