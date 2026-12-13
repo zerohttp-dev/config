@@ -13,7 +13,7 @@ func checkConfigFilePermissions(path string) error {
 	if runtime.GOOS == "windows" {
 		return nil
 	}
-	info, err := os.Stat(path)
+	info, err := os.Stat(path) //nolint:gosec // the caller chose the config path to check
 	if err != nil {
 		return fmt.Errorf("stat config file %q: %w", path, err)
 	}

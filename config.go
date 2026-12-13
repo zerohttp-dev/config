@@ -259,11 +259,11 @@ func (l *Loader) registerScalar(flag, key string, def any, usage string, typ ref
 	case reflect.Int:
 		l.fs.IntP(flag, shorthand, int(rv.Int()), usage)
 	case reflect.Int8:
-		l.fs.Int8P(flag, shorthand, int8(rv.Int()), usage)
+		l.fs.Int8P(flag, shorthand, int8(rv.Int()), usage) //nolint:gosec // reflect typ is exactly int8
 	case reflect.Int16:
-		l.fs.Int16P(flag, shorthand, int16(rv.Int()), usage)
+		l.fs.Int16P(flag, shorthand, int16(rv.Int()), usage) //nolint:gosec // reflect typ is exactly int16
 	case reflect.Int32:
-		l.fs.Int32P(flag, shorthand, int32(rv.Int()), usage)
+		l.fs.Int32P(flag, shorthand, int32(rv.Int()), usage) //nolint:gosec // reflect typ is exactly int32
 	case reflect.Int64:
 		if typ == durationType {
 			l.fs.DurationP(flag, shorthand, time.Duration(rv.Int()), usage)
@@ -273,11 +273,11 @@ func (l *Loader) registerScalar(flag, key string, def any, usage string, typ ref
 	case reflect.Uint:
 		l.fs.UintP(flag, shorthand, uint(rv.Uint()), usage)
 	case reflect.Uint8:
-		l.fs.Uint8P(flag, shorthand, uint8(rv.Uint()), usage)
+		l.fs.Uint8P(flag, shorthand, uint8(rv.Uint()), usage) //nolint:gosec // reflect typ is exactly uint8
 	case reflect.Uint16:
-		l.fs.Uint16P(flag, shorthand, uint16(rv.Uint()), usage)
+		l.fs.Uint16P(flag, shorthand, uint16(rv.Uint()), usage) //nolint:gosec // reflect typ is exactly uint16
 	case reflect.Uint32:
-		l.fs.Uint32P(flag, shorthand, uint32(rv.Uint()), usage)
+		l.fs.Uint32P(flag, shorthand, uint32(rv.Uint()), usage) //nolint:gosec // reflect typ is exactly uint32
 	case reflect.Uint64:
 		l.fs.Uint64P(flag, shorthand, rv.Uint(), usage)
 	case reflect.Float32:
@@ -347,7 +347,7 @@ func (l *Loader) registerSlice(flag, key string, def any, usage string, typ refl
 	case reflect.Int32:
 		values := make([]int32, rv.Len())
 		for i := range values {
-			values[i] = int32(rv.Index(i).Int())
+			values[i] = int32(rv.Index(i).Int()) //nolint:gosec // reflect element type is exactly int32
 		}
 		l.fs.Int32SliceP(flag, shorthand, values, usage)
 	case reflect.Int64:

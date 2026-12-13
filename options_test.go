@@ -159,7 +159,7 @@ func TestConfigFilePermissionCheck(t *testing.T) {
 	t.Run("insecure", func(t *testing.T) {
 		dir := isolate(t)
 		path := writeConfig(t, dir, "config.toml", "# empty\n")
-		if err := os.Chmod(path, 0o644); err != nil {
+		if err := os.Chmod(path, 0o644); err != nil { //nolint:gosec // deliberately insecure, the test asserts rejection
 			t.Fatalf("chmod: %v", err)
 		}
 
