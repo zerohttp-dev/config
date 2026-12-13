@@ -266,33 +266,33 @@ func (l *Loader) registerScalar(flag, key string, def any, usage string, typ ref
 	case reflect.Bool:
 		l.fs.BoolP(flag, shorthand, rv.Bool(), usage)
 	case reflect.Int:
-		l.fs.IntP(flag, shorthand, int(rv.Int()), usage)
+		l.fs.VarP(signedFlag(int(rv.Int()), typ.Bits(), "int"), flag, shorthand, usage)
 	case reflect.Int8:
-		l.fs.Int8P(flag, shorthand, int8(rv.Int()), usage) //nolint:gosec // reflect typ is exactly int8
+		l.fs.VarP(signedFlag(int8(rv.Int()), typ.Bits(), "int8"), flag, shorthand, usage) //nolint:gosec // reflect typ is exactly int8
 	case reflect.Int16:
-		l.fs.Int16P(flag, shorthand, int16(rv.Int()), usage) //nolint:gosec // reflect typ is exactly int16
+		l.fs.VarP(signedFlag(int16(rv.Int()), typ.Bits(), "int16"), flag, shorthand, usage) //nolint:gosec // reflect typ is exactly int16
 	case reflect.Int32:
-		l.fs.Int32P(flag, shorthand, int32(rv.Int()), usage) //nolint:gosec // reflect typ is exactly int32
+		l.fs.VarP(signedFlag(int32(rv.Int()), typ.Bits(), "int32"), flag, shorthand, usage) //nolint:gosec // reflect typ is exactly int32
 	case reflect.Int64:
 		if typ == durationType {
 			l.fs.DurationP(flag, shorthand, time.Duration(rv.Int()), usage)
 		} else {
-			l.fs.Int64P(flag, shorthand, rv.Int(), usage)
+			l.fs.VarP(signedFlag(rv.Int(), typ.Bits(), "int64"), flag, shorthand, usage)
 		}
 	case reflect.Uint:
-		l.fs.UintP(flag, shorthand, uint(rv.Uint()), usage)
+		l.fs.VarP(unsignedFlag(uint(rv.Uint()), typ.Bits(), "uint"), flag, shorthand, usage)
 	case reflect.Uint8:
-		l.fs.Uint8P(flag, shorthand, uint8(rv.Uint()), usage) //nolint:gosec // reflect typ is exactly uint8
+		l.fs.VarP(unsignedFlag(uint8(rv.Uint()), typ.Bits(), "uint8"), flag, shorthand, usage) //nolint:gosec // reflect typ is exactly uint8
 	case reflect.Uint16:
-		l.fs.Uint16P(flag, shorthand, uint16(rv.Uint()), usage) //nolint:gosec // reflect typ is exactly uint16
+		l.fs.VarP(unsignedFlag(uint16(rv.Uint()), typ.Bits(), "uint16"), flag, shorthand, usage) //nolint:gosec // reflect typ is exactly uint16
 	case reflect.Uint32:
-		l.fs.Uint32P(flag, shorthand, uint32(rv.Uint()), usage) //nolint:gosec // reflect typ is exactly uint32
+		l.fs.VarP(unsignedFlag(uint32(rv.Uint()), typ.Bits(), "uint32"), flag, shorthand, usage) //nolint:gosec // reflect typ is exactly uint32
 	case reflect.Uint64:
-		l.fs.Uint64P(flag, shorthand, rv.Uint(), usage)
+		l.fs.VarP(unsignedFlag(rv.Uint(), typ.Bits(), "uint64"), flag, shorthand, usage)
 	case reflect.Float32:
-		l.fs.Float32P(flag, shorthand, float32(rv.Float()), usage)
+		l.fs.VarP(floatFlag(float32(rv.Float()), typ.Bits(), "float32"), flag, shorthand, usage)
 	case reflect.Float64:
-		l.fs.Float64P(flag, shorthand, rv.Float(), usage)
+		l.fs.VarP(floatFlag(rv.Float(), typ.Bits(), "float64"), flag, shorthand, usage)
 	default:
 		return fmt.Errorf("config key %q has unsupported type %s", key, typ)
 	}

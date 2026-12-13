@@ -607,3 +607,92 @@ func TestUnmarshalEnvNotApplicableFallsBackToDefault(t *testing.T) {
 		t.Errorf("Items = %+v, want the registered default", out.Items)
 	}
 }
+
+func TestUnmarshalDurationStrictness(t *testing.T) {
+	type waitConfig struct {
+		Wait time.Duration `mapstructure:"wait"`
+	}
+
+	t.Run("fractional file float is rejected", func(t *testing.T) {
+		dir := isolate(t)
+		path := writeConfig(t, dir, "config.toml", "wait = 1.9\n")
+		l := New("app", WithArgs(), WithConfigFile(path))
+		if err := l.Load(); err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+
+		var cfg waitConfig
+		err := l.Unmarshal(&cfg)
+		if err == nil || !strings.Contains(err.Error(), "whole number of nanoseconds") {
+			t.Fatalf("Unmarshal error = %v, want fractional duration rejection", err)
+		}
+	})
+
+	t.Run("whole file float is accepted", func(t *testing.T) {
+		dir := isolate(t)
+		path := writeConfig(t, dir, "config.toml", "wait = 5.0\n")
+		l := New("app", WithArgs(), WithConfigFile(path))
+		if err := l.Load(); err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+
+		var cfg waitConfig
+		if err := l.Unmarshal(&cfg); err != nil {
+			t.Fatalf("Unmarshal: %v", err)
+		}
+		if cfg.Wait != 5*time.Nanosecond {
+			t.Fatalf("Wait = %v, want 5ns", cfg.Wait)
+		}
+	})
+
+	t.Run("duration string is accepted", func(t *testing.T) {
+		dir := isolate(t)
+		path := writeConfig(t, dir, "config.toml", "wait = \"1.5s\"\n")
+		l := New("app", WithArgs(), WithConfigFile(path))
+		if err := l.Load(); err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+
+		var cfg waitConfig
+		if err := l.Unmarshal(&cfg); err != nil {
+			t.Fatalf("Unmarshal: %v", err)
+		}
+		if cfg.Wait != 1500*time.Millisecond {
+			t.Fatalf("Wait = %v, want 1.5s", cfg.Wait)
+		}
+	})
+
+	t.Run("fractional slice element is rejected", func(t *testing.T) {
+		dir := isolate(t)
+		path := writeConfig(t, dir, "config.toml", "waits = [1.5, 2.0]\n")
+		l := New("app", WithArgs(), WithConfigFile(path))
+		if err := l.Load(); err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+
+		var cfg struct {
+			Waits []time.Duration `mapstructure:"waits"`
+		}
+		err := l.Unmarshal(&cfg)
+		if err == nil || !strings.Contains(err.Error(), "whole number of nanoseconds") {
+			t.Fatalf("Unmarshal error = %v, want fractional duration rejection", err)
+		}
+	})
+
+	t.Run("fractional composite environment is rejected", func(t *testing.T) {
+		isolate(t)
+		t.Setenv("APP_ITEMS", `[{"name":"ok","wait":1.9}]`)
+		l := New("app", WithArgs())
+		if err := l.Load(); err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+
+		var cfg struct {
+			Items []waitConfig `mapstructure:"items"`
+		}
+		err := l.Unmarshal(&cfg)
+		if err == nil || !strings.Contains(err.Error(), "duration") {
+			t.Fatalf("Unmarshal error = %v, want fractional duration rejection", err)
+		}
+	})
+}
