@@ -313,8 +313,15 @@ func floatValue(raw any, bits int) (float64, error) {
 	return 0, fmt.Errorf("cannot convert %T to float", raw)
 }
 
-// parseFloat parses a float without quoting the input in errors.
+// parseFloat parses a float without quoting the input in errors. Integer
+// literals are converted through the integer path so values that cannot be
+// represented exactly in the target precision are rejected instead of
+// silently rounded. Decimal and exponent forms keep standard float parsing.
 func parseFloat(value string, bits int) (float64, error) {
+	base, digits := numberBase(value)
+	if base != 10 || decimalInteger(digits) {
+		return parseFloatInteger(base, digits, bits)
+	}
 	parsed, err := strconv.ParseFloat(value, bits)
 	if err != nil {
 		if errors.Is(err, strconv.ErrRange) {
@@ -326,6 +333,57 @@ func parseFloat(value string, bits int) (float64, error) {
 		return 0, fmt.Errorf("value is not a finite float")
 	}
 	return parsed, nil
+}
+
+// decimalInteger reports whether value is an optionally signed run of decimal
+// digits. Underscores and base prefixes have already been removed.
+func decimalInteger(value string) bool {
+	if value == "" {
+		return false
+	}
+	if value[0] == '+' || value[0] == '-' {
+		value = value[1:]
+	}
+	if value == "" {
+		return false
+	}
+	for i := 0; i < len(value); i++ {
+		if value[i] < '0' || value[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// parseFloatInteger converts an integer literal without losing precision.
+func parseFloatInteger(base int, digits string, bits int) (float64, error) {
+	if strings.HasPrefix(digits, "+") || strings.HasPrefix(digits, "-") {
+		parsed, err := strconv.ParseInt(digits, base, 64)
+		if err != nil {
+			return 0, integerFloatError(err)
+		}
+		return intToFloat(parsed, bits)
+	}
+
+	parsed, err := strconv.ParseInt(digits, base, 64)
+	if err == nil {
+		return intToFloat(parsed, bits)
+	}
+	if !errors.Is(err, strconv.ErrRange) {
+		return 0, integerFloatError(err)
+	}
+	unsigned, unsignedErr := strconv.ParseUint(digits, base, 64)
+	if unsignedErr != nil {
+		return 0, integerFloatError(unsignedErr)
+	}
+	return uintToFloat(unsigned, bits)
+}
+
+func integerFloatError(err error) error {
+	if errors.Is(err, strconv.ErrRange) {
+		return fmt.Errorf("value out of range")
+	}
+	return fmt.Errorf("invalid float")
 }
 
 // intToFloat converts an integer without losing precision. Values that cannot

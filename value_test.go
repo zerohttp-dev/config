@@ -567,3 +567,181 @@ func TestConversionNumericStrictness(t *testing.T) {
 		})
 	}
 }
+
+func TestFlagNumberBase(t *testing.T) {
+	t.Run("leading zero is decimal", func(t *testing.T) {
+		isolate(t)
+		l := New("app", WithArgs("--port", "0100"))
+		mustBind(t, l, "port", "port", 0, "")
+
+		if err := l.Load(); err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		if got := mustGet[int](t, l, "port"); got != 100 {
+			t.Fatalf("port = %d, want 100", got)
+		}
+	})
+
+	t.Run("shorthand leading zero is decimal", func(t *testing.T) {
+		isolate(t)
+		l := New("app", WithArgs("-p0100"), WithShorthand("port", "p"))
+		mustBind(t, l, "port", "port", 0, "")
+
+		if err := l.Load(); err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		if got := mustGet[int](t, l, "port"); got != 100 {
+			t.Fatalf("port = %d, want 100", got)
+		}
+	})
+
+	t.Run("explicit octal prefix", func(t *testing.T) {
+		isolate(t)
+		l := New("app", WithArgs("--mode", "0o100"))
+		mustBind(t, l, "mode", "mode", 0, "")
+
+		if err := l.Load(); err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		if got := mustGet[int](t, l, "mode"); got != 64 {
+			t.Fatalf("mode = %d, want 64", got)
+		}
+	})
+
+	t.Run("unsigned leading zero is decimal", func(t *testing.T) {
+		isolate(t)
+		l := New("app", WithArgs("--count", "0100"))
+		mustBind(t, l, "count", "count", uint16(0), "")
+
+		if err := l.Load(); err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		if got := mustGet[uint16](t, l, "count"); got != 100 {
+			t.Fatalf("count = %d, want 100", got)
+		}
+	})
+
+	t.Run("flag set getter keeps working", func(t *testing.T) {
+		isolate(t)
+		l := New("app", WithArgs("--port", "0100"))
+		mustBind(t, l, "port", "port", 0, "")
+
+		if err := l.Load(); err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		got, err := l.FlagSet().GetInt("port")
+		if err != nil {
+			t.Fatalf("GetInt: %v", err)
+		}
+		if got != 100 {
+			t.Fatalf("GetInt = %d, want 100", got)
+		}
+	})
+}
+
+func TestFloatPrecision(t *testing.T) {
+	t.Run("environment float64 rejects inexact integer", func(t *testing.T) {
+		isolate(t)
+		t.Setenv("APP_BIGF", "9007199254740993")
+		l := New("app", WithArgs())
+		mustBind(t, l, "bigf", "bigf", float64(0), "")
+
+		err := l.Load()
+		if err == nil || !strings.Contains(err.Error(), "cannot be represented exactly as float64") {
+			t.Fatalf("Load error = %v, want float64 precision error", err)
+		}
+	})
+
+	t.Run("environment float32 rejects inexact integer", func(t *testing.T) {
+		isolate(t)
+		t.Setenv("APP_SMALLF", "16777217")
+		l := New("app", WithArgs())
+		mustBind(t, l, "smallf", "smallf", float32(0), "")
+
+		err := l.Load()
+		if err == nil || !strings.Contains(err.Error(), "cannot be represented exactly as float32") {
+			t.Fatalf("Load error = %v, want float32 precision error", err)
+		}
+	})
+
+	t.Run("flag float64 rejects inexact integer", func(t *testing.T) {
+		isolate(t)
+		l := New("app", WithArgs("--bigf", "9007199254740993"))
+		mustBind(t, l, "bigf", "bigf", float64(0), "")
+
+		err := l.Load()
+		if err == nil || !strings.Contains(err.Error(), "cannot be represented exactly as float64") {
+			t.Fatalf("Load error = %v, want float64 precision error", err)
+		}
+	})
+
+	t.Run("flag float32 rejects inexact integer", func(t *testing.T) {
+		isolate(t)
+		l := New("app", WithArgs("--smallf", "16777217"))
+		mustBind(t, l, "smallf", "smallf", float32(0), "")
+
+		err := l.Load()
+		if err == nil || !strings.Contains(err.Error(), "cannot be represented exactly as float32") {
+			t.Fatalf("Load error = %v, want float32 precision error", err)
+		}
+	})
+
+	t.Run("exact integers are accepted", func(t *testing.T) {
+		isolate(t)
+		t.Setenv("APP_BIGF", "9007199254740992")
+		t.Setenv("APP_SMALLF", "16777216")
+		l := New("app", WithArgs())
+		mustBind(t, l, "bigf", "bigf", float64(0), "")
+		mustBind(t, l, "smallf", "smallf", float32(0), "")
+
+		if err := l.Load(); err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		if got := mustGet[float64](t, l, "bigf"); got != 1<<53 {
+			t.Fatalf("bigf = %v, want %v", got, float64(1<<53))
+		}
+		if got := mustGet[float32](t, l, "smallf"); got != 1<<24 {
+			t.Fatalf("smallf = %v, want %v", got, float32(1<<24))
+		}
+	})
+
+	t.Run("explicit radix integers are checked", func(t *testing.T) {
+		isolate(t)
+		t.Setenv("APP_HEXF", "0x20000000000001")
+		l := New("app", WithArgs())
+		mustBind(t, l, "hexf", "hexf", float64(0), "")
+
+		err := l.Load()
+		if err == nil || !strings.Contains(err.Error(), "cannot be represented exactly as float64") {
+			t.Fatalf("Load error = %v, want float64 precision error", err)
+		}
+	})
+
+	t.Run("fractional values keep standard parsing", func(t *testing.T) {
+		isolate(t)
+		t.Setenv("APP_RATIO", "0.1")
+		l := New("app", WithArgs())
+		mustBind(t, l, "ratio", "ratio", float64(0), "")
+
+		if err := l.Load(); err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		if got := mustGet[float64](t, l, "ratio"); got != 0.1 {
+			t.Fatalf("ratio = %v, want 0.1", got)
+		}
+	})
+
+	t.Run("getter rejects inexact integer", func(t *testing.T) {
+		isolate(t)
+		t.Setenv("APP_BIGF", "9007199254740993")
+		l := New("app", WithArgs())
+		if err := l.Load(); err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+
+		_, err := l.Get[float64]("bigf")
+		if err == nil || !strings.Contains(err.Error(), "cannot be represented exactly as float64") {
+			t.Fatalf("Get error = %v, want float64 precision error", err)
+		}
+	})
+}

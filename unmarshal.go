@@ -42,6 +42,7 @@ func (l *Loader) Unmarshal(target any) error {
 		Result:           target,
 		WeaklyTypedInput: true,
 		DecodeHook: mapstructure.ComposeDecodeHookFunc(
+			strictDurationHookFunc(),
 			mapstructure.StringToTimeDurationHookFunc(),
 			mapstructure.StringToTimeHookFunc(time.RFC3339),
 			stringToWeakSliceHookFunc(","),
@@ -54,6 +55,17 @@ func (l *Loader) Unmarshal(target any) error {
 		return fmt.Errorf("unmarshal config: %w", err)
 	}
 	return nil
+}
+
+// strictDurationHookFunc decodes duration targets with durationValue so a
+// fractional float cannot be truncated to a whole number of nanoseconds.
+func strictDurationHookFunc() mapstructure.DecodeHookFuncType {
+	return func(_, target reflect.Type, data any) (any, error) {
+		if target != durationType || data == nil {
+			return data, nil
+		}
+		return durationValue(data)
+	}
 }
 
 // collect builds the effective settings map for the target struct.
