@@ -71,6 +71,11 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Fetch Repository
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
