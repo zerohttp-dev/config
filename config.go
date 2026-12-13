@@ -87,11 +87,19 @@ func WithRequireConfigFile() Option {
 	return func(l *Loader) { l.requireConfigFile = true }
 }
 
-// WithConfigFilePermissionCheck makes Load return an error when the config
-// file is readable or writable by group or other users. The check is skipped
-// on Windows, where file modes are synthesized.
+// WithConfigFilePermissionCheck is kept for compatibility: config file
+// permission checks are enabled by default. The check rejects files readable
+// or writable by group or other users, and on Unix files not owned by the
+// current user. It is skipped on Windows, where file modes are synthesized.
 func WithConfigFilePermissionCheck() Option {
 	return func(l *Loader) { l.checkConfigPermissions = true }
+}
+
+// WithoutConfigFilePermissionCheck disables the config file permission check.
+// Use it only when the file is protected by other means, such as a container
+// secret mount with different ownership.
+func WithoutConfigFilePermissionCheck() Option {
+	return func(l *Loader) { l.checkConfigPermissions = false }
 }
 
 // WithShorthand sets a one-character shorthand for a flag registered by Bind,
@@ -179,15 +187,16 @@ type Loader struct {
 // New returns a Loader for appName.
 func New(appName string, opts ...Option) *Loader {
 	l := &Loader{
-		appName:     appName,
-		envPrefix:   strings.ToUpper(appName),
-		configName:  "config",
-		configType:  "toml",
-		searchPaths: []string{".", "/etc/" + appName + "/", "$HOME/.config/" + appName},
-		args:        os.Args[1:],
-		shorthands:  make(map[string]string),
-		specs:       make(map[string]keySpec),
-		resolved:    make(map[string]resolvedValue),
+		appName:                appName,
+		envPrefix:              strings.ToUpper(appName),
+		configName:             "config",
+		configType:             "toml",
+		searchPaths:            []string{".", "/etc/" + appName + "/", "$HOME/.config/" + appName},
+		args:                   os.Args[1:],
+		shorthands:             make(map[string]string),
+		specs:                  make(map[string]keySpec),
+		resolved:               make(map[string]resolvedValue),
+		checkConfigPermissions: true,
 	}
 	for _, opt := range opts {
 		opt(l)
@@ -511,13 +520,15 @@ func (l *Loader) Load() error {
 		return fmt.Errorf("config: no config file found in search paths %v", l.searchPaths)
 	}
 	if path != "" {
-		if err := l.readConfig(path); err != nil {
-			return err
-		}
+		// Check before reading so a secret-bearing file with insecure
+		// permissions is never loaded into memory.
 		if l.checkConfigPermissions {
 			if err := checkConfigFilePermissions(path); err != nil {
 				return err
 			}
+		}
+		if err := l.readConfig(path); err != nil {
+			return err
 		}
 	}
 

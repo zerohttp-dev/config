@@ -1,7 +1,10 @@
 package config
 
 import (
+	"encoding/json"
 	"errors"
+	"math"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -417,5 +420,150 @@ func TestGetAndRawUnset(t *testing.T) {
 	}
 	if raw, ok := l.Raw("missing"); ok || raw != nil {
 		t.Fatalf("Raw = (%v, %v), want (nil, false)", raw, ok)
+	}
+}
+
+type redactConfig struct {
+	Attempts int           `mapstructure:"attempts"`
+	Timeout  time.Duration `mapstructure:"timeout"`
+	Enabled  bool          `mapstructure:"enabled"`
+}
+
+func TestConversionErrorsRedactValues(t *testing.T) {
+	const secret = "postgres://admin:hunter2@db/prod" //nolint:gosec // test fixture, not a real credential
+
+	t.Run("integer", func(t *testing.T) {
+		isolate(t)
+		t.Setenv("APP_ATTEMPTS", secret)
+		l := New("app", WithArgs())
+		if err := l.Register(&redactConfig{}); err != nil {
+			t.Fatalf("Register: %v", err)
+		}
+
+		err := l.Load()
+		if err == nil {
+			t.Fatal("Load succeeded, want a conversion error")
+		}
+		if !strings.Contains(err.Error(), "attempts") || !strings.Contains(err.Error(), "invalid integer") {
+			t.Fatalf("Load error = %v, want key and error class", err)
+		}
+		if strings.Contains(err.Error(), secret) || strings.Contains(err.Error(), "hunter2") {
+			t.Fatalf("Load error leaks the value: %v", err)
+		}
+	})
+
+	t.Run("duration", func(t *testing.T) {
+		isolate(t)
+		t.Setenv("APP_TIMEOUT", secret)
+		l := New("app", WithArgs())
+		if err := l.Register(&redactConfig{}); err != nil {
+			t.Fatalf("Register: %v", err)
+		}
+
+		err := l.Load()
+		if err == nil || !strings.Contains(err.Error(), "invalid duration") {
+			t.Fatalf("Load error = %v, want invalid duration", err)
+		}
+		if strings.Contains(err.Error(), secret) || strings.Contains(err.Error(), "hunter2") {
+			t.Fatalf("Load error leaks the value: %v", err)
+		}
+	})
+
+	t.Run("boolean", func(t *testing.T) {
+		isolate(t)
+		t.Setenv("APP_ENABLED", secret)
+		l := New("app", WithArgs())
+		if err := l.Register(&redactConfig{}); err != nil {
+			t.Fatalf("Register: %v", err)
+		}
+
+		err := l.Load()
+		if err == nil || !strings.Contains(err.Error(), "invalid boolean") {
+			t.Fatalf("Load error = %v, want invalid boolean", err)
+		}
+		if strings.Contains(err.Error(), secret) || strings.Contains(err.Error(), "hunter2") {
+			t.Fatalf("Load error leaks the value: %v", err)
+		}
+	})
+
+	t.Run("time", func(t *testing.T) {
+		isolate(t)
+		t.Setenv("APP_WHEN", secret)
+		l := New("app", WithArgs())
+		if err := l.Load(); err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+
+		var cfg struct {
+			When time.Time `mapstructure:"when"`
+		}
+		err := l.Unmarshal(&cfg)
+		if err == nil || !strings.Contains(err.Error(), "invalid time") {
+			t.Fatalf("Unmarshal error = %v, want invalid time", err)
+		}
+		if strings.Contains(err.Error(), secret) || strings.Contains(err.Error(), "hunter2") {
+			t.Fatalf("Unmarshal error leaks the value: %v", err)
+		}
+	})
+
+	t.Run("file value", func(t *testing.T) {
+		dir := isolate(t)
+		writeConfig(t, dir, "config.toml", "attempts = \"hunter2\"\n")
+		l := New("app", WithArgs())
+		if err := l.Register(&redactConfig{}); err != nil {
+			t.Fatalf("Register: %v", err)
+		}
+
+		err := l.Load()
+		if err == nil || !strings.Contains(err.Error(), "invalid integer") {
+			t.Fatalf("Load error = %v, want invalid integer", err)
+		}
+		if strings.Contains(err.Error(), "hunter2") {
+			t.Fatalf("Load error leaks the file value: %v", err)
+		}
+	})
+}
+
+func TestConversionNumericStrictness(t *testing.T) {
+	cases := []struct {
+		name    string
+		typ     reflect.Type
+		raw     any
+		want    any
+		wantErr string
+	}{
+		{name: "leading zero is decimal", typ: reflect.TypeFor[int](), raw: "0100", want: 100},
+		{name: "leading zero with sign", typ: reflect.TypeFor[int](), raw: "-0100", want: -100},
+		{name: "explicit hex", typ: reflect.TypeFor[int](), raw: "0x10", want: 16},
+		{name: "explicit binary", typ: reflect.TypeFor[int](), raw: "0b101", want: 5},
+		{name: "explicit octal", typ: reflect.TypeFor[int](), raw: "0o17", want: 15},
+		{name: "underscores", typ: reflect.TypeFor[int](), raw: "1_000", want: 1000},
+		{name: "uint64 overflow from number", typ: reflect.TypeFor[uint64](), raw: json.Number("18446744073709551616"), wantErr: "out of range"},
+		{name: "uint64 two to the sixty-four", typ: reflect.TypeFor[uint64](), raw: math.Pow(2, 64), wantErr: "overflows uint64"},
+		{name: "uint64 max", typ: reflect.TypeFor[uint64](), raw: json.Number("18446744073709551615"), want: uint64(math.MaxUint64)},
+		{name: "int64 to float64 precision", typ: reflect.TypeFor[float64](), raw: int64(9007199254740993), wantErr: "represented exactly"},
+		{name: "int32 to float32 precision", typ: reflect.TypeFor[float32](), raw: int32(16777217), wantErr: "represented exactly"},
+		{name: "large int64 to float32 precision", typ: reflect.TypeFor[float32](), raw: int64(1<<53 + 1), wantErr: "represented exactly"},
+		{name: "exact power of two to float64", typ: reflect.TypeFor[float64](), raw: int64(1 << 53), want: float64(1 << 53)},
+		{name: "fractional duration", typ: reflect.TypeFor[time.Duration](), raw: 1.9, wantErr: "whole number"},
+		{name: "integral duration", typ: reflect.TypeFor[time.Duration](), raw: 2.0, want: 2 * time.Nanosecond},
+	}
+
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := convertTo(tt.typ, tt.raw)
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("convertTo = %v, %v; want error containing %q", got, err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("convertTo: %v", err)
+			}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Fatalf("convertTo = %#v, want %#v", got, tt.want)
+			}
+		})
 	}
 }

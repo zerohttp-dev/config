@@ -121,6 +121,19 @@ func (l *Loader) collect(rt reflect.Type, target reflect.Value, dst map[string]a
 				continue
 			}
 			value, err := convertTo(ft, raw)
+			if errors.Is(err, errNotApplicable) && source == sourceEnv {
+				// An environment value that cannot represent this composite
+				// field must not discard a config file value or a registered
+				// default. Fall through to the next source.
+				raw, source = l.fileOrDefault(key)
+				if raw == nil {
+					continue
+				}
+				if !source.explicit() && hasValue(fieldValue(target, field.Index)) {
+					continue
+				}
+				value, err = convertTo(ft, raw)
+			}
 			if err != nil {
 				if errors.Is(err, errNotApplicable) {
 					continue
@@ -132,6 +145,21 @@ func (l *Loader) collect(rt reflect.Type, target reflect.Value, dst map[string]a
 	}
 
 	return nil
+}
+
+// fileOrDefault returns the config file value for key, falling back to the
+// provider default when the file has no value. Environment values are not
+// consulted; callers use it after an environment form proved not applicable.
+func (l *Loader) fileOrDefault(key string) (any, valueSource) {
+	key = normalizeKey(key)
+	if l.v.InConfig(key) {
+		return l.v.Get(key), sourceFile
+	}
+	value := l.v.Get(key)
+	if value == nil {
+		return nil, sourceNone
+	}
+	return value, sourceDefault
 }
 
 func fieldValue(target reflect.Value, index []int) reflect.Value {

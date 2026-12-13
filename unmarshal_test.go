@@ -559,3 +559,51 @@ func TestUnmarshalPreservesCallerDefaults(t *testing.T) {
 		t.Errorf("Unregistered = %q, want caller value preserved", out.Unregistered)
 	}
 }
+
+func TestUnmarshalEnvNotApplicableFallsBackToFile(t *testing.T) {
+	dir := isolate(t)
+	writeConfig(t, dir, "config.toml", "[[routes]]\nname = \"users\"\npath = \"/users\"\n")
+	t.Setenv("APP_ROUTES", "not-json")
+
+	l := New("app", WithArgs())
+	if err := l.Load(); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	var cfg testConfig
+	if err := l.Unmarshal(&cfg); err != nil {
+		t.Fatalf("Unmarshal: %v", err)
+	}
+	if len(cfg.Routes) != 1 || cfg.Routes[0].Name != "users" || cfg.Routes[0].Path != "/users" {
+		t.Errorf("Routes = %+v, want the config file value", cfg.Routes)
+	}
+}
+
+func TestUnmarshalEnvNotApplicableFallsBackToDefault(t *testing.T) {
+	type item struct {
+		Name string `mapstructure:"name"`
+	}
+	type itemsConfig struct {
+		Items []item `mapstructure:"items"`
+	}
+
+	isolate(t)
+	t.Setenv("APP_ITEMS", "not-json")
+
+	cfg := itemsConfig{Items: []item{{Name: "default"}}}
+	l := New("app", WithArgs())
+	if err := l.Register(&cfg); err != nil {
+		t.Fatalf("Register: %v", err)
+	}
+	if err := l.Load(); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	var out itemsConfig
+	if err := l.Unmarshal(&out); err != nil {
+		t.Fatalf("Unmarshal: %v", err)
+	}
+	if len(out.Items) != 1 || out.Items[0].Name != "default" {
+		t.Errorf("Items = %+v, want the registered default", out.Items)
+	}
+}

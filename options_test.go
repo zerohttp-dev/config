@@ -156,17 +156,21 @@ func TestConfigFilePermissionCheck(t *testing.T) {
 		t.Skip("file modes are synthesized on Windows")
 	}
 
-	t.Run("insecure", func(t *testing.T) {
+	t.Run("enabled by default", func(t *testing.T) {
 		dir := isolate(t)
-		path := writeConfig(t, dir, "config.toml", "# empty\n")
+		// The invalid content proves the check runs before the file is read.
+		path := writeConfig(t, dir, "config.toml", "addr = [\n")
 		if err := os.Chmod(path, 0o644); err != nil { //nolint:gosec // deliberately insecure, the test asserts rejection
 			t.Fatalf("chmod: %v", err)
 		}
 
-		l := New("app", WithArgs(), WithConfigFilePermissionCheck())
+		l := New("app", WithArgs())
 		err := l.Load()
 		if err == nil || !strings.Contains(err.Error(), "group and other") {
-			t.Fatalf("Load error = %v, want permission error", err)
+			t.Fatalf("Load error = %v, want permission error checked before reading", err)
+		}
+		if strings.Contains(err.Error(), "read config file") {
+			t.Fatalf("Load read the insecure file before checking it: %v", err)
 		}
 	})
 
@@ -174,9 +178,26 @@ func TestConfigFilePermissionCheck(t *testing.T) {
 		dir := isolate(t)
 		writeConfig(t, dir, "config.toml", "# empty\n")
 
-		l := New("app", WithArgs(), WithConfigFilePermissionCheck())
+		l := New("app", WithArgs())
 		if err := l.Load(); err != nil {
 			t.Fatalf("Load: %v", err)
+		}
+	})
+
+	t.Run("explicitly disabled", func(t *testing.T) {
+		dir := isolate(t)
+		path := writeConfig(t, dir, "config.toml", "[server]\naddr = \":9090\"\n")
+		if err := os.Chmod(path, 0o644); err != nil { //nolint:gosec // deliberately insecure, the test asserts the opt-out
+			t.Fatalf("chmod: %v", err)
+		}
+
+		l := New("app", WithArgs(), WithoutConfigFilePermissionCheck())
+		mustBind(t, l, "addr", "server.addr", ":8080", "listen address")
+		if err := l.Load(); err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		if got := mustGet[string](t, l, "server.addr"); got != ":9090" {
+			t.Errorf("server.addr = %q, want :9090", got)
 		}
 	})
 }
