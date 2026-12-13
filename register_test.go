@@ -582,3 +582,81 @@ func TestRegisterRejectsRecursiveTypes(t *testing.T) {
 		t.Fatalf("Register error = %v, want mutual recursion error", err)
 	}
 }
+
+type registerSecretConfig struct {
+	JWTSecret string `mapstructure:"jwt_secret"`
+	Password  string `mapstructure:"password"`
+	APIKey    string `mapstructure:"api_key"`
+	Addr      string `mapstructure:"addr"`
+}
+
+func TestRegisterSkipsSensitiveFields(t *testing.T) {
+	cfg := registerSecretConfig{ //nolint:gosec // test fixtures, not real credentials
+		JWTSecret: "sk_live_DEFAULT_JWT",
+		Password:  "hunter2",
+		APIKey:    "api-key-value",
+		Addr:      ":8080",
+	}
+
+	t.Run("flags and help", func(t *testing.T) {
+		isolate(t)
+		l := New("app", WithArgs())
+		if err := l.Register(&cfg); err != nil {
+			t.Fatalf("Register: %v", err)
+		}
+
+		for _, flag := range []string{"jwt-secret", "password", "api-key"} {
+			if l.FlagSet().Lookup(flag) != nil {
+				t.Errorf("flag --%s registered for a sensitive field", flag)
+			}
+		}
+		if l.FlagSet().Lookup("addr") == nil {
+			t.Error("flag --addr was not registered")
+		}
+		usages := l.FlagSet().FlagUsages()
+		for _, secret := range []string{"sk_live_DEFAULT_JWT", "hunter2", "api-key-value"} {
+			if strings.Contains(usages, secret) {
+				t.Errorf("flag help leaks a secret default: %q", secret)
+			}
+		}
+	})
+
+	t.Run("defaults still apply", func(t *testing.T) {
+		isolate(t)
+		l := New("app", WithArgs())
+		if err := l.Register(&cfg); err != nil {
+			t.Fatalf("Register: %v", err)
+		}
+		if err := l.Load(); err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+
+		var out registerSecretConfig
+		if err := l.Unmarshal(&out); err != nil {
+			t.Fatalf("Unmarshal: %v", err)
+		}
+		if out.JWTSecret != cfg.JWTSecret || out.Password != cfg.Password || out.APIKey != cfg.APIKey {
+			t.Errorf("sensitive defaults were not applied: %+v", out)
+		}
+	})
+
+	t.Run("environment still applies", func(t *testing.T) {
+		isolate(t)
+		t.Setenv("APP_JWT_SECRET", "env-secret")
+		l := New("app", WithArgs())
+		if err := l.Register(&cfg); err != nil {
+			t.Fatalf("Register: %v", err)
+		}
+		if err := l.Load(); err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+
+		var out registerSecretConfig
+		if err := l.Unmarshal(&out); err != nil {
+			t.Fatalf("Unmarshal: %v", err)
+		}
+		if out.JWTSecret != "env-secret" {
+			t.Errorf("JWTSecret = %q, want env value", out.JWTSecret)
+		}
+	})
+}

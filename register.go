@@ -25,6 +25,12 @@ var durationType = reflect.TypeFor[time.Duration]()
 // contributes its default. On a nested struct, `flag:"-"` skips flags for the
 // whole subtree. Nil pointers are traversed using zero values.
 //
+// Fields whose names look sensitive (containing secret, password, passwd,
+// token, credential, apikey, accesskey, privatekey, signingkey, or clientkey)
+// never get a flag, so their defaults do not appear in --help or in argv. Use
+// an environment variable for those values, and add `flag:"-"` to make the
+// intent explicit. The default is still registered and applied.
+//
 // Recursive struct types cannot be enumerated and are rejected with an error.
 //
 // Register is optional. Explicit String, Bool, and related registrations can be
@@ -76,7 +82,7 @@ func (l *Loader) registerStruct(rt reflect.Type, rv reflect.Value, prefix string
 		}
 
 		allowFlags := registerFlags
-		if field.Tag.Get("flag") == "-" {
+		if field.Tag.Get("flag") == "-" || isSensitiveFieldName(field.Name) {
 			allowFlags = false
 		}
 
@@ -247,4 +253,30 @@ func fieldFlag(field reflect.StructField, key string) (name, usage string, skip 
 	}
 
 	return name, usage, false
+}
+
+// sensitiveFieldParts are name fragments that mark a field as likely to hold
+// a credential. Such fields keep their default but never register a flag, so
+// the default cannot appear in --help or be supplied in argv.
+var sensitiveFieldParts = []string{
+	"secret",
+	"password",
+	"passwd",
+	"token",
+	"credential",
+	"apikey",
+	"accesskey",
+	"privatekey",
+	"signingkey",
+	"clientkey",
+}
+
+func isSensitiveFieldName(name string) bool {
+	lower := strings.ToLower(name)
+	for _, part := range sensitiveFieldParts {
+		if strings.Contains(lower, part) {
+			return true
+		}
+	}
+	return false
 }

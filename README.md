@@ -80,7 +80,7 @@ if err := loader.Unmarshal(&cfg); err != nil {
 }
 ```
 
-Names default to the lower-cased `mapstructure` key with dots and underscores replaced by hyphens. Use `flag:"name"` to override a flag name, `flag:"-"` to skip a flag, and `usage:"..."` for help text. Explicit `Bind`, `BindSlice`, and `BindMap` registrations override `Register` fields with the same key, regardless of registration order.
+Names default to the lower-cased `mapstructure` key with dots and underscores replaced by hyphens. Use `flag:"name"` to override a flag name, `flag:"-"` to skip a flag, and `usage:"..."` for help text. Fields whose names look sensitive (`Secret`, `Password`, `Token`, `Credential`, `APIKey`, `PrivateKey`, and similar) never get a flag, so their defaults cannot appear in `--help` or in argv; set those values with environment variables, and add `flag:"-"` to make the intent explicit. Explicit `Bind`, `BindSlice`, and `BindMap` registrations override `Register` fields with the same key, regardless of registration order.
 
 ## Environment variables
 
@@ -105,7 +105,7 @@ Values are read once by `Load`. Changing the environment afterwards does not aff
 
 The file is selected by `--config`, then `MYSERVICE_CONFIG`, then `WithConfigFile`, then the first file named `config.<ext>` in the search paths. The default type is TOML; use `WithConfigType("yaml")` for YAML. Only the configured type is searched, so a stray `config.json` cannot replace `config.toml`. For YAML, both `.yaml` and `.yml` are accepted. An explicit file with an unrecognized extension is rejected, while an extensionless explicit file is read using the configured type.
 
-`WithSearchPath` appends to the search paths, `WithRequireConfigFile` makes a missing file an error, and `WithStrict` rejects config file keys that were not registered. `WithShorthand` assigns a one-character shorthand to a flag registered with `Bind`, `BindSlice`, `BindMap`, or `Register`. `WithConfigFilePermissionCheck` rejects a config file that is readable or writable by group or other users.
+`WithSearchPath` appends to the search paths, `WithRequireConfigFile` makes a missing file an error, and `WithStrict` rejects config file keys that were not registered. `WithShorthand` assigns a one-character shorthand to a flag registered with `Bind`, `BindSlice`, `BindMap`, or `Register`. Config file permission checks are enabled by default: before reading, `Load` rejects files that are readable or writable by group or other users, and on Unix files not owned by the current user. Use `WithoutConfigFilePermissionCheck` when another mechanism protects the file.
 
 ## API
 

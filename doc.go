@@ -83,10 +83,15 @@
 // to the lower-cased mapstructure key with dots and underscores replaced by
 // hyphens, so server.metrics_enabled becomes --server-metrics-enabled. Use
 // flag:"name" to override a name, flag:"-" to skip a flag, and usage:"..." for
-// help text. A skipped supported field keeps its default, and flag:"-" on a
-// nested struct skips flags for that whole subtree. Explicit registrations can
-// be mixed with Register, and an explicitly registered key wins regardless of
-// registration order. Recursive struct types are rejected with an error.
+// help text. Fields whose names look sensitive (containing secret, password,
+// passwd, token, credential, apikey, accesskey, privatekey, signingkey, or
+// clientkey) never get a flag, so their defaults cannot appear in --help or in
+// argv; supply those values through environment variables and use flag:"-" to
+// make the intent explicit. A skipped supported field keeps its default, and
+// flag:"-" on a nested struct skips flags for that whole subtree. Explicit
+// registrations can be mixed with Register, and an explicitly registered key
+// wins regardless of registration order. Recursive struct types are rejected
+// with an error.
 //
 // Environment variables use the upper-cased application name as a prefix and
 // the dotted TOML key with dots replaced by underscores, so server.addr reads
@@ -124,9 +129,10 @@
 // missing config file an error. WithConfigFile sets an explicit path between
 // APP_CONFIG and the search paths, and WithSearchPath appends to the search
 // paths. WithShorthand assigns a one-character shorthand to a registered flag.
-// WithConfigFilePermissionCheck makes Load reject a config file that is
-// accessible to group or other users. ConfigPath reports the file that was
-// read.
+// Config file permission checks are enabled by default: before reading, Load
+// rejects files that are readable or writable by group or other users and, on
+// Unix, files not owned by the current user. WithoutConfigFilePermissionCheck
+// disables that check. ConfigPath reports the file that was read.
 //
 // Alternatively, pass a flag set the application already built with
 // WithFlagSet.

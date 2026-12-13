@@ -126,7 +126,7 @@ func boolValue(raw any) (bool, error) {
 	case string:
 		parsed, err := strconv.ParseBool(value)
 		if err != nil {
-			return false, err
+			return false, fmt.Errorf("invalid boolean")
 		}
 		return parsed, nil
 	case json.Number:
@@ -150,17 +150,68 @@ func boolValue(raw any) (bool, error) {
 func numberBool(value json.Number) (bool, error) {
 	parsed, err := strconv.ParseFloat(value.String(), 64)
 	if err != nil {
-		return false, err
+		return false, fmt.Errorf("invalid boolean")
 	}
 	return parsed != 0, nil
+}
+
+// numberBase returns the base and digits for an integer literal. A leading
+// zero does not select octal: only an explicit 0x, 0b, or 0o prefix selects a
+// base other than 10. Underscores are accepted as digit separators.
+func numberBase(value string) (int, string) {
+	base := 10
+	sign := ""
+	digits := value
+	if len(digits) > 0 && (digits[0] == '+' || digits[0] == '-') {
+		sign, digits = digits[:1], digits[1:]
+	}
+	if len(digits) > 2 && digits[0] == '0' {
+		switch digits[1] {
+		case 'x', 'X':
+			base, digits = 16, digits[2:]
+		case 'b', 'B':
+			base, digits = 2, digits[2:]
+		case 'o', 'O':
+			base, digits = 8, digits[2:]
+		}
+	}
+	return base, sign + strings.ReplaceAll(digits, "_", "")
+}
+
+// parseInt parses an integer without base-0 octal surprises. The error does
+// not quote the input because the value may be a secret assigned to the wrong
+// key.
+func parseInt(value string, bits int) (int64, error) {
+	base, digits := numberBase(value)
+	parsed, err := strconv.ParseInt(digits, base, bits)
+	if err != nil {
+		if errors.Is(err, strconv.ErrRange) {
+			return 0, fmt.Errorf("value out of range")
+		}
+		return 0, fmt.Errorf("invalid integer")
+	}
+	return parsed, nil
+}
+
+// parseUint is the unsigned counterpart of parseInt.
+func parseUint(value string, bits int) (uint64, error) {
+	base, digits := numberBase(value)
+	parsed, err := strconv.ParseUint(digits, base, bits)
+	if err != nil {
+		if errors.Is(err, strconv.ErrRange) {
+			return 0, fmt.Errorf("value out of range")
+		}
+		return 0, fmt.Errorf("invalid unsigned integer")
+	}
+	return parsed, nil
 }
 
 func intValue(raw any, bits int) (int64, error) {
 	switch value := raw.(type) {
 	case string:
-		return strconv.ParseInt(value, 0, bits)
+		return parseInt(value, bits)
 	case json.Number:
-		return strconv.ParseInt(value.String(), 0, bits)
+		return parseInt(value.String(), bits)
 	}
 
 	rv := reflect.ValueOf(raw)
@@ -170,16 +221,16 @@ func intValue(raw any, bits int) (int64, error) {
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
 		value := rv.Uint()
 		if value > math.MaxInt64 {
-			return 0, fmt.Errorf("value %d overflows int64", value)
+			return 0, fmt.Errorf("value overflows int64")
 		}
 		return checkIntBits(int64(value), bits)
 	case reflect.Float32, reflect.Float64:
 		value := rv.Float()
 		if math.IsNaN(value) || math.IsInf(value, 0) || value != math.Trunc(value) {
-			return 0, fmt.Errorf("value %v is not an integer", value)
+			return 0, fmt.Errorf("value is not an integer")
 		}
-		if value < math.MinInt64 || value >= math.MaxInt64 {
-			return 0, fmt.Errorf("value %v overflows int64", value)
+		if value < -1<<63 || value >= 1<<63 {
+			return 0, fmt.Errorf("value overflows int64")
 		}
 		return checkIntBits(int64(value), bits)
 	}
@@ -191,7 +242,7 @@ func checkIntBits(value int64, bits int) (int64, error) {
 		min := -(int64(1) << (bits - 1))
 		max := int64(1)<<(bits-1) - 1
 		if value < min || value > max {
-			return 0, fmt.Errorf("value %d overflows int%d", value, bits)
+			return 0, fmt.Errorf("value overflows int%d", bits)
 		}
 	}
 	return value, nil
@@ -200,9 +251,9 @@ func checkIntBits(value int64, bits int) (int64, error) {
 func uintValue(raw any, bits int) (uint64, error) {
 	switch value := raw.(type) {
 	case string:
-		return strconv.ParseUint(value, 0, bits)
+		return parseUint(value, bits)
 	case json.Number:
-		return strconv.ParseUint(value.String(), 0, bits)
+		return parseUint(value.String(), bits)
 	}
 
 	rv := reflect.ValueOf(raw)
@@ -210,7 +261,7 @@ func uintValue(raw any, bits int) (uint64, error) {
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
 		value := rv.Int()
 		if value < 0 {
-			return 0, fmt.Errorf("value %d is negative", value)
+			return 0, fmt.Errorf("value is negative")
 		}
 		return checkUintBits(uint64(value), bits)
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
@@ -218,10 +269,10 @@ func uintValue(raw any, bits int) (uint64, error) {
 	case reflect.Float32, reflect.Float64:
 		value := rv.Float()
 		if math.IsNaN(value) || math.IsInf(value, 0) || value != math.Trunc(value) || value < 0 {
-			return 0, fmt.Errorf("value %v is not an unsigned integer", value)
+			return 0, fmt.Errorf("value is not an unsigned integer")
 		}
-		if value > math.MaxUint64 {
-			return 0, fmt.Errorf("value %v overflows uint64", value)
+		if value >= 1<<64 {
+			return 0, fmt.Errorf("value overflows uint64")
 		}
 		return checkUintBits(uint64(value), bits)
 	}
@@ -232,7 +283,7 @@ func checkUintBits(value uint64, bits int) (uint64, error) {
 	if bits < 64 {
 		max := uint64(1)<<bits - 1
 		if value > max {
-			return 0, fmt.Errorf("value %d overflows uint%d", value, bits)
+			return 0, fmt.Errorf("value overflows uint%d", bits)
 		}
 	}
 	return value, nil
@@ -241,33 +292,87 @@ func checkUintBits(value uint64, bits int) (uint64, error) {
 func floatValue(raw any, bits int) (float64, error) {
 	switch value := raw.(type) {
 	case string:
-		return strconv.ParseFloat(value, bits)
+		return parseFloat(value, bits)
 	case json.Number:
-		return strconv.ParseFloat(value.String(), bits)
+		return parseFloat(value.String(), bits)
 	}
 
 	rv := reflect.ValueOf(raw)
 	switch rv.Kind() {
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		return float64(rv.Int()), nil
+		return intToFloat(rv.Int(), bits)
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-		return float64(rv.Uint()), nil
+		return uintToFloat(rv.Uint(), bits)
 	case reflect.Float32, reflect.Float64:
-		return rv.Float(), nil
+		value := rv.Float()
+		if math.IsNaN(value) || math.IsInf(value, 0) {
+			return 0, fmt.Errorf("value is not a finite float")
+		}
+		return value, nil
 	}
 	return 0, fmt.Errorf("cannot convert %T to float", raw)
+}
+
+// parseFloat parses a float without quoting the input in errors.
+func parseFloat(value string, bits int) (float64, error) {
+	parsed, err := strconv.ParseFloat(value, bits)
+	if err != nil {
+		if errors.Is(err, strconv.ErrRange) {
+			return 0, fmt.Errorf("value out of range")
+		}
+		return 0, fmt.Errorf("invalid float")
+	}
+	if math.IsNaN(parsed) || math.IsInf(parsed, 0) {
+		return 0, fmt.Errorf("value is not a finite float")
+	}
+	return parsed, nil
+}
+
+// intToFloat converts an integer without losing precision. Values that cannot
+// be represented exactly are rejected instead of silently rounded.
+func intToFloat(value int64, bits int) (float64, error) {
+	if bits == 32 {
+		converted := float32(value)
+		wide := float64(converted)
+		if wide >= 1<<63 || wide < -1<<63 || int64(converted) != value {
+			return 0, fmt.Errorf("value cannot be represented exactly as float32")
+		}
+		return wide, nil
+	}
+	converted := float64(value)
+	if converted >= 1<<63 || converted < -1<<63 || int64(converted) != value {
+		return 0, fmt.Errorf("value cannot be represented exactly as float64")
+	}
+	return converted, nil
+}
+
+// uintToFloat is the unsigned counterpart of intToFloat.
+func uintToFloat(value uint64, bits int) (float64, error) {
+	if bits == 32 {
+		converted := float32(value)
+		wide := float64(converted)
+		if wide >= 1<<64 || uint64(converted) != value {
+			return 0, fmt.Errorf("value cannot be represented exactly as float32")
+		}
+		return wide, nil
+	}
+	converted := float64(value)
+	if converted >= 1<<64 || uint64(converted) != value {
+		return 0, fmt.Errorf("value cannot be represented exactly as float64")
+	}
+	return converted, nil
 }
 
 func durationValue(raw any) (time.Duration, error) {
 	switch value := raw.(type) {
 	case string:
-		return time.ParseDuration(value)
-	case json.Number:
-		parsed, err := strconv.ParseInt(value.String(), 0, 64)
+		parsed, err := time.ParseDuration(value)
 		if err != nil {
-			return 0, err
+			return 0, fmt.Errorf("invalid duration")
 		}
-		return time.Duration(parsed), nil
+		return parsed, nil
+	case json.Number:
+		return parseDurationNumber(value.String())
 	}
 
 	rv := reflect.ValueOf(raw)
@@ -275,9 +380,29 @@ func durationValue(raw any) (time.Duration, error) {
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
 		return time.Duration(rv.Int()), nil
 	case reflect.Float32, reflect.Float64:
-		return time.Duration(rv.Float()), nil
+		value := rv.Float()
+		if math.IsNaN(value) || math.IsInf(value, 0) || value != math.Trunc(value) {
+			return 0, fmt.Errorf("value is not a whole number of nanoseconds")
+		}
+		if value < -1<<63 || value >= 1<<63 {
+			return 0, fmt.Errorf("value out of range")
+		}
+		return time.Duration(int64(value)), nil
 	}
 	return 0, fmt.Errorf("cannot convert %T to duration", raw)
+}
+
+// parseDurationNumber parses an integer number of nanoseconds.
+func parseDurationNumber(value string) (time.Duration, error) {
+	base, digits := numberBase(value)
+	parsed, err := strconv.ParseInt(digits, base, 64)
+	if err != nil {
+		if errors.Is(err, strconv.ErrRange) {
+			return 0, fmt.Errorf("duration out of range")
+		}
+		return 0, fmt.Errorf("invalid duration")
+	}
+	return time.Duration(parsed), nil
 }
 
 func timeValue(raw any) (time.Time, error) {
@@ -287,7 +412,7 @@ func timeValue(raw any) (time.Time, error) {
 	case string:
 		parsed, err := time.Parse(time.RFC3339, value)
 		if err != nil {
-			return time.Time{}, err
+			return time.Time{}, fmt.Errorf("invalid time")
 		}
 		return parsed, nil
 	}
@@ -303,7 +428,7 @@ func sliceItems(elem reflect.Type, raw any) ([]any, error) {
 		if strings.HasPrefix(trimmed, "[") {
 			var values []any
 			if err := decodeJSON(trimmed, &values); err != nil {
-				return nil, fmt.Errorf("parse JSON array: %w", err)
+				return nil, fmt.Errorf("invalid JSON array")
 			}
 			return values, nil
 		}
@@ -347,7 +472,7 @@ func mapItems(elem reflect.Type, raw any) (map[string]any, error) {
 		if strings.HasPrefix(trimmed, "{") {
 			var values map[string]any
 			if err := decodeJSON(trimmed, &values); err != nil {
-				return nil, fmt.Errorf("parse JSON object: %w", err)
+				return nil, fmt.Errorf("invalid JSON object")
 			}
 			return convertMapValues(elem, values)
 		}
