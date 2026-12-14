@@ -46,6 +46,7 @@ func (l *Loader) Unmarshal(target any) error {
 		// Unmarshal would silently leave them at their zero values.
 		Squash: true,
 		DecodeHook: mapstructure.ComposeDecodeHookFunc(
+			strictScalarHookFunc(),
 			strictDurationHookFunc(),
 			mapstructure.StringToTimeDurationHookFunc(),
 			mapstructure.StringToTimeHookFunc(time.RFC3339),
@@ -69,6 +70,41 @@ func strictDurationHookFunc() mapstructure.DecodeHookFuncType {
 			return data, nil
 		}
 		return durationValue(data)
+	}
+}
+
+// strictScalarHookFunc decodes scalar targets with convertScalarTo. It applies
+// the same range and precision rules to values inside slices, maps, arrays, and
+// structs as convertTo applies to top-level values, so mapstructure's weak
+// typing cannot truncate or overflow a numeric composite value. Durations and
+// times keep their dedicated hooks.
+func strictScalarHookFunc() mapstructure.DecodeHookFuncType {
+	return func(_, target reflect.Type, data any) (any, error) {
+		if data == nil || !isStrictScalarType(target) {
+			return data, nil
+		}
+		value, err := convertScalarTo(target, data)
+		if err != nil {
+			return nil, err
+		}
+		return value.Interface(), nil
+	}
+}
+
+// isStrictScalarType reports whether typ is a scalar type that convertScalarTo
+// handles. time.Duration is excluded because it has its own hook.
+func isStrictScalarType(typ reflect.Type) bool {
+	if typ == durationType {
+		return false
+	}
+	switch typ.Kind() {
+	case reflect.String, reflect.Bool,
+		reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64,
+		reflect.Float32, reflect.Float64:
+		return true
+	default:
+		return false
 	}
 }
 

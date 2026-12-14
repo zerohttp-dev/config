@@ -84,14 +84,15 @@
 // hyphens, so server.metrics_enabled becomes --server-metrics-enabled. Use
 // flag:"name" to override a name, flag:"-" to skip a flag, and usage:"..." for
 // help text. Fields whose names look sensitive (containing secret, password,
-// passwd, token, credential, apikey, accesskey, privatekey, signingkey, or
-// clientkey) never get a flag, so their defaults cannot appear in --help or in
-// argv; supply those values through environment variables and use flag:"-" to
-// make the intent explicit. A skipped supported field keeps its default, and
-// flag:"-" on a nested struct skips flags for that whole subtree. Explicit
-// registrations can be mixed with Register, and an explicitly registered key
-// wins regardless of registration order. Recursive struct types are rejected
-// with an error.
+// passwd, token, credential, apikey, accesskey, privatekey, signingkey,
+// clientkey, hmac, dsn, or databaseurl, or ending in key) never get a flag, and
+// neither does a string field whose default is a URL with userinfo, so those
+// defaults cannot appear in --help or in argv; supply those values through
+// environment variables and use flag:"-" to make the intent explicit. A skipped
+// supported field keeps its default, and flag:"-" on a nested struct skips
+// flags for that whole subtree. Explicit registrations can be mixed with
+// Register, and an explicitly registered key wins regardless of registration
+// order. Recursive struct types are rejected with an error.
 //
 // Environment variables use the upper-cased application name as a prefix and
 // the dotted TOML key with dots replaced by underscores, so server.addr reads

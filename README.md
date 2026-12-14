@@ -81,7 +81,7 @@ if err := loader.Unmarshal(&cfg); err != nil {
 }
 ```
 
-Names default to the lower-cased `mapstructure` key with dots and underscores replaced by hyphens. Use `flag:"name"` to override a flag name, `flag:"-"` to skip a flag, and `usage:"..."` for help text. Fields whose names look sensitive (`Secret`, `Password`, `Token`, `Credential`, `APIKey`, `PrivateKey`, and similar) never get a flag, so their defaults cannot appear in `--help` or in argv; set those values with environment variables, and add `flag:"-"` to make the intent explicit. Explicit `Bind`, `BindSlice`, and `BindMap` registrations override `Register` fields with the same key, regardless of registration order.
+Names default to the lower-cased `mapstructure` key with dots and underscores replaced by hyphens. Use `flag:"name"` to override a flag name, `flag:"-"` to skip a flag, and `usage:"..."` for help text. Fields whose names look sensitive (`Secret`, `Password`, `Token`, `Credential`, `APIKey`, `PrivateKey`, `HMACKey`, `DSN`, `DatabaseURL`, names ending in `Key`, and similar) never get a flag, and neither does a string field whose default is a URL containing userinfo, so their defaults cannot appear in `--help` or in argv; set those values with environment variables, and add `flag:"-"` to make the intent explicit. Explicit `Bind`, `BindSlice`, and `BindMap` registrations override `Register` fields with the same key, regardless of registration order.
 
 ## Environment variables
 

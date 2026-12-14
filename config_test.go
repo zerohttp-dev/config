@@ -36,6 +36,11 @@ func isolate(t *testing.T) string {
 		"APP_WAITS",
 		"APP_ROUTES",
 		"APP_GROUPS",
+		"APP_HMAC_KEY",
+		"APP_KEY",
+		"APP_DSN",
+		"APP_DATABASE_URL",
+		"APP_ENDPOINT_URL",
 	} {
 		t.Setenv(key, "")
 	}

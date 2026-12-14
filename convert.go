@@ -308,6 +308,17 @@ func floatValue(raw any, bits int) (float64, error) {
 		if math.IsNaN(value) || math.IsInf(value, 0) {
 			return 0, fmt.Errorf("value is not a finite float")
 		}
+		if bits == 32 {
+			converted := float32(value)
+			wide := float64(converted)
+			if math.IsInf(wide, 0) {
+				return 0, fmt.Errorf("value out of range")
+			}
+			if wide != value {
+				return 0, fmt.Errorf("value cannot be represented exactly as float32")
+			}
+			return wide, nil
+		}
 		return value, nil
 	}
 	return 0, fmt.Errorf("cannot convert %T to float", raw)

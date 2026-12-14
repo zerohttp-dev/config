@@ -1,6 +1,7 @@
 package config
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -84,6 +85,136 @@ func TestSliceNamedTypes(t *testing.T) {
 	if got := mustGetSlice[namedString](t, l, "named.strings"); len(got) != 2 ||
 		got[0] != "a" || got[1] != "b" {
 		t.Errorf("named.strings = %v", got)
+	}
+}
+
+func TestSliceFlagNumberBase(t *testing.T) {
+	t.Run("int32 leading zero is decimal", func(t *testing.T) {
+		isolate(t)
+		l := New("app", WithArgs("--i32s", "010"))
+		mustBindSlice(t, l, "i32s", "i32s", []int32(nil), "")
+		if err := l.Load(); err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		if got := mustGetSlice[int32](t, l, "i32s"); len(got) != 1 || got[0] != 10 {
+			t.Fatalf("i32s = %v, want [10]", got)
+		}
+	})
+
+	t.Run("int64 leading zero is decimal", func(t *testing.T) {
+		isolate(t)
+		l := New("app", WithArgs("--i64s", "010"))
+		mustBindSlice(t, l, "i64s", "i64s", []int64(nil), "")
+		if err := l.Load(); err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		if got := mustGetSlice[int64](t, l, "i64s"); len(got) != 1 || got[0] != 10 {
+			t.Fatalf("i64s = %v, want [10]", got)
+		}
+	})
+
+	t.Run("uint leading zero is decimal", func(t *testing.T) {
+		isolate(t)
+		l := New("app", WithArgs("--u", "010"))
+		mustBindSlice(t, l, "u", "u", []uint(nil), "")
+		if err := l.Load(); err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		if got := mustGetSlice[uint](t, l, "u"); len(got) != 1 || got[0] != 10 {
+			t.Fatalf("u = %v, want [10]", got)
+		}
+	})
+
+	t.Run("explicit radix is accepted", func(t *testing.T) {
+		isolate(t)
+		l := New("app", WithArgs("--ints", "0x10,0b101,0o17"))
+		mustBindSlice(t, l, "ints", "ints", []int(nil), "")
+		if err := l.Load(); err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		got := mustGetSlice[int](t, l, "ints")
+		if len(got) != 3 || got[0] != 16 || got[1] != 5 || got[2] != 15 {
+			t.Fatalf("ints = %v, want [16 5 15]", got)
+		}
+	})
+}
+
+func TestMapFlagNumberBase(t *testing.T) {
+	isolate(t)
+	l := New("app", WithArgs("--counts", "x=0x10", "--big-counts", "y=0o17"))
+	mustBindMap(t, l, "counts", "counts", map[string]int(nil), "")
+	mustBindMap(t, l, "big-counts", "big_counts", map[string]int64(nil), "")
+	if err := l.Load(); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if got := mustGetStringMap[int](t, l, "counts"); got["x"] != 16 {
+		t.Fatalf("counts = %v, want x=16", got)
+	}
+	if got := mustGetStringMap[int64](t, l, "big_counts"); got["y"] != 15 {
+		t.Fatalf("big_counts = %v, want y=15", got)
+	}
+}
+
+func TestSliceFlagFloat32Precision(t *testing.T) {
+	isolate(t)
+	l := New("app", WithArgs("--ratios", "16777217"))
+	mustBindSlice(t, l, "ratios", "ratios", []float32(nil), "")
+
+	err := l.Load()
+	if err == nil || !strings.Contains(err.Error(), "cannot be represented exactly as float32") {
+		t.Fatalf("Load error = %v, want float32 precision error", err)
+	}
+}
+
+func TestSliceFlagFloat64Precision(t *testing.T) {
+	isolate(t)
+	l := New("app", WithArgs("--ratios", "9007199254740993"))
+	mustBindSlice(t, l, "ratios", "ratios", []float64(nil), "")
+
+	err := l.Load()
+	if err == nil || !strings.Contains(err.Error(), "cannot be represented exactly as float64") {
+		t.Fatalf("Load error = %v, want float64 precision error", err)
+	}
+}
+
+func TestCollectionFlagRepeatedSet(t *testing.T) {
+	isolate(t)
+	l := New("app", WithArgs(
+		"--ints", "1,2",
+		"--ints", "3",
+		"--counts", "x=1",
+		"--counts", "y=2",
+	))
+	mustBindSlice(t, l, "ints", "ints", []int{9}, "")
+	mustBindMap(t, l, "counts", "counts", map[string]int{"def": 9}, "")
+	if err := l.Load(); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	if got := mustGetSlice[int](t, l, "ints"); len(got) != 3 || got[0] != 1 || got[1] != 2 || got[2] != 3 {
+		t.Errorf("ints = %v, want [1 2 3]", got)
+	}
+	got := mustGetStringMap[int](t, l, "counts")
+	if len(got) != 2 || got["x"] != 1 || got["y"] != 2 {
+		t.Errorf("counts = %v, want x=1 and y=2", got)
+	}
+	if _, ok := got["def"]; ok {
+		t.Errorf("counts = %v, want the default replaced on the first set", got)
+	}
+}
+
+func TestCollectionFlagDefaultsInHelp(t *testing.T) {
+	isolate(t)
+	l := New("app", WithArgs())
+	mustBindSlice(t, l, "ints", "ints", []int{1, 2}, "")
+	mustBindMap(t, l, "counts", "counts", map[string]int{"x": 1}, "")
+
+	usages := l.FlagSet().FlagUsages()
+	if !strings.Contains(usages, "default [1,2]") {
+		t.Errorf("help does not show the slice default:\n%s", usages)
+	}
+	if !strings.Contains(usages, "default [x=1]") {
+		t.Errorf("help does not show the map default:\n%s", usages)
 	}
 }
 
