@@ -590,6 +590,98 @@ type registerSecretConfig struct {
 	Addr      string `mapstructure:"addr"`
 }
 
+type registerSensitiveNamesConfig struct {
+	HMACKey     string `mapstructure:"hmac_key"`
+	Key         string `mapstructure:"key"`
+	DSN         string `mapstructure:"dsn"`
+	DatabaseURL string `mapstructure:"database_url"`
+	EndpointURL string `mapstructure:"endpoint_url"`
+	Addr        string `mapstructure:"addr"`
+}
+
+func TestRegisterSkipsSensitiveNamesAndURLDefaults(t *testing.T) {
+	const (
+		password = "REAL-PASSWORD"
+		dsn      = "postgres://app:" + password + "@db/prod"
+	)
+	cfg := registerSensitiveNamesConfig{ //nolint:gosec // test fixtures, not real credentials
+		HMACKey:     "hmac-default",
+		Key:         "key-default",
+		DSN:         dsn,
+		DatabaseURL: dsn,
+		EndpointURL: dsn,
+		Addr:        ":8080",
+	}
+
+	t.Run("flags and help", func(t *testing.T) {
+		isolate(t)
+		l := New("app", WithArgs())
+		if err := l.Register(&cfg); err != nil {
+			t.Fatalf("Register: %v", err)
+		}
+
+		for _, flag := range []string{"hmac-key", "key", "dsn", "database-url", "endpoint-url"} {
+			if l.FlagSet().Lookup(flag) != nil {
+				t.Errorf("flag --%s registered for a sensitive field", flag)
+			}
+		}
+		if l.FlagSet().Lookup("addr") == nil {
+			t.Error("flag --addr was not registered")
+		}
+		usages := l.FlagSet().FlagUsages()
+		for _, secret := range []string{password, dsn, "hmac-default", "key-default"} {
+			if strings.Contains(usages, secret) {
+				t.Errorf("flag help leaks a secret default: %q", secret)
+			}
+		}
+	})
+
+	t.Run("defaults still apply", func(t *testing.T) {
+		isolate(t)
+		l := New("app", WithArgs())
+		if err := l.Register(&cfg); err != nil {
+			t.Fatalf("Register: %v", err)
+		}
+		if err := l.Load(); err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+
+		var out registerSensitiveNamesConfig
+		if err := l.Unmarshal(&out); err != nil {
+			t.Fatalf("Unmarshal: %v", err)
+		}
+		if out.HMACKey != cfg.HMACKey || out.Key != cfg.Key || out.DSN != cfg.DSN ||
+			out.DatabaseURL != cfg.DatabaseURL || out.EndpointURL != cfg.EndpointURL {
+			t.Errorf("sensitive defaults were not applied: %+v", out)
+		}
+	})
+
+	t.Run("environment still applies", func(t *testing.T) {
+		isolate(t)
+		t.Setenv("APP_HMAC_KEY", "env-hmac")
+		t.Setenv("APP_KEY", "env-key")
+		t.Setenv("APP_DSN", "env-dsn")
+		t.Setenv("APP_DATABASE_URL", "env-database-url")
+		t.Setenv("APP_ENDPOINT_URL", "env-endpoint-url")
+		l := New("app", WithArgs())
+		if err := l.Register(&cfg); err != nil {
+			t.Fatalf("Register: %v", err)
+		}
+		if err := l.Load(); err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+
+		var out registerSensitiveNamesConfig
+		if err := l.Unmarshal(&out); err != nil {
+			t.Fatalf("Unmarshal: %v", err)
+		}
+		if out.HMACKey != "env-hmac" || out.Key != "env-key" || out.DSN != "env-dsn" ||
+			out.DatabaseURL != "env-database-url" || out.EndpointURL != "env-endpoint-url" {
+			t.Errorf("environment values were not applied: %+v", out)
+		}
+	})
+}
+
 func TestRegisterSkipsSensitiveFields(t *testing.T) {
 	cfg := registerSecretConfig{ //nolint:gosec // test fixtures, not real credentials
 		JWTSecret: "sk_live_DEFAULT_JWT",

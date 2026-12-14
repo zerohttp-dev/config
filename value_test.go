@@ -544,6 +544,9 @@ func TestConversionNumericStrictness(t *testing.T) {
 		{name: "int64 to float64 precision", typ: reflect.TypeFor[float64](), raw: int64(9007199254740993), wantErr: "represented exactly"},
 		{name: "int32 to float32 precision", typ: reflect.TypeFor[float32](), raw: int32(16777217), wantErr: "represented exactly"},
 		{name: "large int64 to float32 precision", typ: reflect.TypeFor[float32](), raw: int64(1<<53 + 1), wantErr: "represented exactly"},
+		{name: "float32 native overflow", typ: reflect.TypeFor[float32](), raw: 3.5e38, wantErr: "out of range"},
+		{name: "float32 native inexact", typ: reflect.TypeFor[float32](), raw: 16777217.0, wantErr: "represented exactly"},
+		{name: "float32 native exact", typ: reflect.TypeFor[float32](), raw: 1.5, want: float32(1.5)},
 		{name: "exact power of two to float64", typ: reflect.TypeFor[float64](), raw: int64(1 << 53), want: float64(1 << 53)},
 		{name: "fractional duration", typ: reflect.TypeFor[time.Duration](), raw: 1.9, wantErr: "whole number"},
 		{name: "integral duration", typ: reflect.TypeFor[time.Duration](), raw: 2.0, want: 2 * time.Nanosecond},
@@ -742,6 +745,59 @@ func TestFloatPrecision(t *testing.T) {
 		_, err := l.Get[float64]("bigf")
 		if err == nil || !strings.Contains(err.Error(), "cannot be represented exactly as float64") {
 			t.Fatalf("Get error = %v, want float64 precision error", err)
+		}
+	})
+}
+
+func TestFloat32NarrowingFromFile(t *testing.T) {
+	t.Run("load rejects out of range", func(t *testing.T) {
+		dir := isolate(t)
+		writeConfig(t, dir, "config.toml", "ratio = 3.5e38\n")
+		l := New("app", WithArgs())
+		mustBind(t, l, "ratio", "ratio", float32(0), "")
+
+		err := l.Load()
+		if err == nil || !strings.Contains(err.Error(), "out of range") {
+			t.Fatalf("Load error = %v, want float32 range error", err)
+		}
+	})
+
+	t.Run("load rejects inexact", func(t *testing.T) {
+		dir := isolate(t)
+		writeConfig(t, dir, "config.toml", "ratio = 16777217.0\n")
+		l := New("app", WithArgs())
+		mustBind(t, l, "ratio", "ratio", float32(0), "")
+
+		err := l.Load()
+		if err == nil || !strings.Contains(err.Error(), "cannot be represented exactly as float32") {
+			t.Fatalf("Load error = %v, want float32 precision error", err)
+		}
+	})
+
+	t.Run("getter rejects inexact", func(t *testing.T) {
+		dir := isolate(t)
+		writeConfig(t, dir, "config.toml", "ratio = 16777217.0\n")
+		l := New("app", WithArgs())
+		if err := l.Load(); err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+
+		_, err := l.Get[float32]("ratio")
+		if err == nil || !strings.Contains(err.Error(), "cannot be represented exactly as float32") {
+			t.Fatalf("Get error = %v, want float32 precision error", err)
+		}
+	})
+
+	t.Run("exact value is accepted", func(t *testing.T) {
+		dir := isolate(t)
+		writeConfig(t, dir, "config.toml", "ratio = 1.5\n")
+		l := New("app", WithArgs())
+		mustBind(t, l, "ratio", "ratio", float32(0), "")
+		if err := l.Load(); err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		if got := mustGet[float32](t, l, "ratio"); got != 1.5 {
+			t.Fatalf("ratio = %v, want 1.5", got)
 		}
 	})
 }

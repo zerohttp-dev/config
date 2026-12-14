@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"net/url"
 	"reflect"
 	"strings"
 	"time"
@@ -26,10 +27,12 @@ var durationType = reflect.TypeFor[time.Duration]()
 // whole subtree. Nil pointers are traversed using zero values.
 //
 // Fields whose names look sensitive (containing secret, password, passwd,
-// token, credential, apikey, accesskey, privatekey, signingkey, or clientkey)
-// never get a flag, so their defaults do not appear in --help or in argv. Use
-// an environment variable for those values, and add `flag:"-"` to make the
-// intent explicit. The default is still registered and applied.
+// token, credential, apikey, accesskey, privatekey, signingkey, clientkey,
+// hmac, dsn, or databaseurl, or ending in key) never get a flag, so their
+// defaults do not appear in --help or in argv. A string default that parses as
+// a URL with userinfo is also treated as sensitive. Use an environment variable
+// for those values, and add `flag:"-"` to make the intent explicit. The default
+// is still registered and applied.
 //
 // Recursive struct types cannot be enumerated and are rejected with an error.
 //
@@ -142,6 +145,9 @@ func (l *Loader) registerField(field reflect.StructField, fv reflect.Value, key 
 	key = normalizeKey(key)
 	if _, ok := l.specs[key]; ok {
 		return nil
+	}
+	if registerFlag && sensitiveDefaultValue(fv) {
+		registerFlag = false
 	}
 	if skip || !registerFlag {
 		l.setDefault(key, fv)
@@ -269,14 +275,30 @@ var sensitiveFieldParts = []string{
 	"privatekey",
 	"signingkey",
 	"clientkey",
+	"hmac",
+	"dsn",
+	"databaseurl",
 }
 
 func isSensitiveFieldName(name string) bool {
 	lower := strings.ToLower(name)
+	if strings.HasSuffix(lower, "key") {
+		return true
+	}
 	for _, part := range sensitiveFieldParts {
 		if strings.Contains(lower, part) {
 			return true
 		}
 	}
 	return false
+}
+
+// sensitiveDefaultValue reports whether a string default is a URL containing
+// userinfo, such as a database DSN with an embedded password.
+func sensitiveDefaultValue(fv reflect.Value) bool {
+	if !fv.IsValid() || fv.Kind() != reflect.String {
+		return false
+	}
+	parsed, err := url.Parse(fv.String())
+	return err == nil && parsed.User != nil
 }

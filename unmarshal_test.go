@@ -634,6 +634,163 @@ func TestUnmarshalEnvNotApplicableFallsBackToDefault(t *testing.T) {
 	}
 }
 
+type weakPortItem struct {
+	Port uint8 `mapstructure:"port"`
+}
+
+type weakUint64Item struct {
+	N uint64 `mapstructure:"n"`
+}
+
+type weakCountItem struct {
+	Count int `mapstructure:"count"`
+}
+
+type weakRatioItem struct {
+	Ratio float32 `mapstructure:"ratio"`
+}
+
+func TestUnmarshalRejectsWeakNumericComposites(t *testing.T) {
+	cases := []struct {
+		name   string
+		config string
+		target any
+		want   string
+	}{
+		{
+			name:   "uint8 overflow in struct slice",
+			config: "[[items]]\nport = 300\n",
+			target: &struct {
+				Items []weakPortItem `mapstructure:"items"`
+			}{},
+			want: "overflows uint8",
+		},
+		{
+			name:   "uint64 negative in struct slice",
+			config: "[[items]]\nn = -1\n",
+			target: &struct {
+				Items []weakUint64Item `mapstructure:"items"`
+			}{},
+			want: "negative",
+		},
+		{
+			name:   "fractional int in struct slice",
+			config: "[[items]]\ncount = 1.9\n",
+			target: &struct {
+				Items []weakCountItem `mapstructure:"items"`
+			}{},
+			want: "not an integer",
+		},
+		{
+			name:   "float32 overflow in struct slice",
+			config: "[[items]]\nratio = 3.5e38\n",
+			target: &struct {
+				Items []weakRatioItem `mapstructure:"items"`
+			}{},
+			want: "out of range",
+		},
+		{
+			name:   "uint8 overflow in array",
+			config: "ports = [1, 300]\n",
+			target: &struct {
+				Ports [2]uint8 `mapstructure:"ports"`
+			}{},
+			want: "overflows uint8",
+		},
+		{
+			name:   "fractional int in struct map",
+			config: "[by_name.item]\ncount = 1.9\n",
+			target: &struct {
+				ByName map[string]weakCountItem `mapstructure:"by_name"`
+			}{},
+			want: "not an integer",
+		},
+	}
+
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := isolate(t)
+			path := writeConfig(t, dir, "config.toml", tt.config)
+			l := New("app", WithArgs(), WithConfigFile(path))
+			if err := l.Load(); err != nil {
+				t.Fatalf("Load: %v", err)
+			}
+			err := l.Unmarshal(tt.target)
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("Unmarshal error = %v, want an error containing %q", err, tt.want)
+			}
+		})
+	}
+}
+
+func TestUnmarshalRejectsWeakNumericJSONComposite(t *testing.T) {
+	isolate(t)
+	t.Setenv("APP_ITEMS", `[{"port":300}]`)
+
+	l := New("app", WithArgs())
+	if err := l.Load(); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	var cfg struct {
+		Items []weakPortItem `mapstructure:"items"`
+	}
+	err := l.Unmarshal(&cfg)
+	if err == nil || !strings.Contains(err.Error(), "out of range") {
+		t.Fatalf("Unmarshal error = %v, want uint8 range error", err)
+	}
+}
+
+type validCompositeItem struct {
+	Port  uint8   `mapstructure:"port"`
+	N     uint64  `mapstructure:"n"`
+	Count int     `mapstructure:"count"`
+	Ratio float32 `mapstructure:"ratio"`
+}
+
+func TestUnmarshalAcceptsValidNumericComposites(t *testing.T) {
+	dir := isolate(t)
+	path := writeConfig(t, dir, "config.toml", `
+ports = [1, 2]
+
+[[items]]
+port = 200
+n = 42
+count = -3
+ratio = 1.5
+
+[by_name.item]
+count = 7
+`)
+
+	l := New("app", WithArgs(), WithConfigFile(path))
+	if err := l.Load(); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	var cfg struct {
+		Ports  [2]uint8                      `mapstructure:"ports"`
+		Items  []validCompositeItem          `mapstructure:"items"`
+		ByName map[string]validCompositeItem `mapstructure:"by_name"`
+	}
+	if err := l.Unmarshal(&cfg); err != nil {
+		t.Fatalf("Unmarshal: %v", err)
+	}
+	if cfg.Ports != [2]uint8{1, 2} {
+		t.Errorf("Ports = %v, want [1 2]", cfg.Ports)
+	}
+	if len(cfg.Items) != 1 {
+		t.Fatalf("Items = %+v, want one item", cfg.Items)
+	}
+	item := cfg.Items[0]
+	if item.Port != 200 || item.N != 42 || item.Count != -3 || item.Ratio != 1.5 {
+		t.Errorf("Items[0] = %+v, want valid composite values", item)
+	}
+	if cfg.ByName["item"].Count != 7 {
+		t.Errorf("ByName[item] = %+v, want count 7", cfg.ByName["item"])
+	}
+}
+
 func TestUnmarshalDurationStrictness(t *testing.T) {
 	type waitConfig struct {
 		Wait time.Duration `mapstructure:"wait"`

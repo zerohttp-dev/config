@@ -181,6 +181,10 @@ type Loader struct {
 	resolved map[string]resolvedValue
 	env      map[string]string
 
+	// customFlags maps a flag name to a custom slice or map value. Their
+	// Get methods return the decoded value instead of the pflag getters.
+	customFlags map[string]pflag.Value
+
 	configPath string
 }
 
@@ -196,6 +200,7 @@ func New(appName string, opts ...Option) *Loader {
 		shorthands:             make(map[string]string),
 		specs:                  make(map[string]keySpec),
 		resolved:               make(map[string]resolvedValue),
+		customFlags:            make(map[string]pflag.Value),
 		checkConfigPermissions: true,
 	}
 	for _, opt := range opts {
@@ -336,29 +341,13 @@ func (l *Loader) registerSlice(flag, key string, def any, usage string, typ refl
 	elem := typ.Elem()
 	switch elem.Kind() {
 	case reflect.String:
-		values := make([]string, rv.Len())
-		for i := range values {
-			values[i] = rv.Index(i).String()
-		}
-		l.fs.StringSliceP(flag, shorthand, values, usage)
+		l.registerSliceFlag(flag, shorthand, "stringSlice", def, elem, usage)
 	case reflect.Bool:
-		values := make([]bool, rv.Len())
-		for i := range values {
-			values[i] = rv.Index(i).Bool()
-		}
-		l.fs.BoolSliceP(flag, shorthand, values, usage)
+		l.registerSliceFlag(flag, shorthand, "boolSlice", def, elem, usage)
 	case reflect.Int:
-		values := make([]int, rv.Len())
-		for i := range values {
-			values[i] = int(rv.Index(i).Int())
-		}
-		l.fs.IntSliceP(flag, shorthand, values, usage)
+		l.registerSliceFlag(flag, shorthand, "intSlice", def, elem, usage)
 	case reflect.Int32:
-		values := make([]int32, rv.Len())
-		for i := range values {
-			values[i] = int32(rv.Index(i).Int()) //nolint:gosec // reflect element type is exactly int32
-		}
-		l.fs.Int32SliceP(flag, shorthand, values, usage)
+		l.registerSliceFlag(flag, shorthand, "int32Slice", def, elem, usage)
 	case reflect.Int64:
 		if elem == durationType {
 			values := make([]time.Duration, rv.Len())
@@ -367,35 +356,27 @@ func (l *Loader) registerSlice(flag, key string, def any, usage string, typ refl
 			}
 			l.fs.DurationSliceP(flag, shorthand, values, usage)
 		} else {
-			values := make([]int64, rv.Len())
-			for i := range values {
-				values[i] = rv.Index(i).Int()
-			}
-			l.fs.Int64SliceP(flag, shorthand, values, usage)
+			l.registerSliceFlag(flag, shorthand, "int64Slice", def, elem, usage)
 		}
 	case reflect.Uint:
-		values := make([]uint, rv.Len())
-		for i := range values {
-			values[i] = uint(rv.Index(i).Uint())
-		}
-		l.fs.UintSliceP(flag, shorthand, values, usage)
+		l.registerSliceFlag(flag, shorthand, "uintSlice", def, elem, usage)
 	case reflect.Float32:
-		values := make([]float32, rv.Len())
-		for i := range values {
-			values[i] = float32(rv.Index(i).Float())
-		}
-		l.fs.Float32SliceP(flag, shorthand, values, usage)
+		l.registerSliceFlag(flag, shorthand, "float32Slice", def, elem, usage)
 	case reflect.Float64:
-		values := make([]float64, rv.Len())
-		for i := range values {
-			values[i] = rv.Index(i).Float()
-		}
-		l.fs.Float64SliceP(flag, shorthand, values, usage)
+		l.registerSliceFlag(flag, shorthand, "float64Slice", def, elem, usage)
 	default:
 		return fmt.Errorf("config key %q has unsupported slice element type %s", key, elem)
 	}
 
 	return l.bind(flag, key, typ, def, explicit)
+}
+
+// registerSliceFlag registers a slice flag with a value that parses elements
+// using convertElement, then records it for flagValue.
+func (l *Loader) registerSliceFlag(flag, shorthand, kind string, def any, elem reflect.Type, usage string) {
+	value := newSliceFlagValue(def, elem, kind)
+	l.fs.VarP(value, flag, shorthand, usage)
+	l.customFlags[flag] = value
 }
 
 // BindMap registers a string-keyed map flag and its config key. T is one of
@@ -429,31 +410,26 @@ func (l *Loader) registerMap(flag, key string, def any, usage string, typ reflec
 		return err
 	}
 
-	rv := reflect.ValueOf(def)
 	switch elem.Kind() {
 	case reflect.String:
-		values := make(map[string]string, rv.Len())
-		for _, k := range rv.MapKeys() {
-			values[k.String()] = rv.MapIndex(k).String()
-		}
-		l.fs.StringToStringP(flag, shorthand, values, usage)
+		l.registerMapFlag(flag, shorthand, "stringToString", def, elem, usage)
 	case reflect.Int:
-		values := make(map[string]int, rv.Len())
-		for _, k := range rv.MapKeys() {
-			values[k.String()] = int(rv.MapIndex(k).Int())
-		}
-		l.fs.StringToIntP(flag, shorthand, values, usage)
+		l.registerMapFlag(flag, shorthand, "stringToInt", def, elem, usage)
 	case reflect.Int64:
-		values := make(map[string]int64, rv.Len())
-		for _, k := range rv.MapKeys() {
-			values[k.String()] = rv.MapIndex(k).Int()
-		}
-		l.fs.StringToInt64P(flag, shorthand, values, usage)
+		l.registerMapFlag(flag, shorthand, "stringToInt64", def, elem, usage)
 	default:
 		return fmt.Errorf("config key %q has unsupported map value type %s", key, elem)
 	}
 
 	return l.bind(flag, key, typ, def, explicit)
+}
+
+// registerMapFlag registers a map flag with a value that parses each entry
+// using convertElement, then records it for flagValue.
+func (l *Loader) registerMapFlag(flag, shorthand, kind string, def any, elem reflect.Type, usage string) {
+	value := newMapFlagValue(def, elem, kind)
+	l.fs.VarP(value, flag, shorthand, usage)
+	l.customFlags[flag] = value
 }
 
 func (l *Loader) bind(flag, key string, typ reflect.Type, def any, explicit bool) error {
@@ -703,6 +679,12 @@ func (l *Loader) resolveSpec(key string, spec keySpec) (resolvedValue, error) {
 }
 
 func (l *Loader) flagValue(spec keySpec) (any, error) {
+	if custom, ok := l.customFlags[spec.flag]; ok {
+		if getter, ok := custom.(flagValueGetter); ok {
+			return getter.Get(), nil
+		}
+	}
+
 	typ := spec.typ
 	switch typ.Kind() {
 	case reflect.Slice:
