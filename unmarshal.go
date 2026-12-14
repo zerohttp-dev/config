@@ -143,6 +143,16 @@ func checkUnmarshalTargetType(typ reflect.Type, path map[reflect.Type]bool, comp
 		for field := range typ.Fields() {
 			_, squash, skip := mapstructureName(field)
 			if skip {
+				if mapstructureTagHasSquash(field) {
+					return fmt.Errorf("config: cannot combine \"-\" and \"squash\" in mapstructure tag for field %q", field.Name)
+				}
+				fieldType := field.Type
+				for fieldType.Kind() == reflect.Pointer {
+					fieldType = fieldType.Elem()
+				}
+				if field.Anonymous && fieldType.Kind() == reflect.Struct && fieldType != timeType {
+					return fmt.Errorf("config: cannot unmarshal anonymous embed %q tagged \"-\"; mapstructure squashes anonymous embeds, so the tag cannot skip it; use a named field", field.Name)
+				}
 				continue
 			}
 			if squash && field.Type.Kind() == reflect.Interface {
@@ -478,6 +488,23 @@ func mapstructureName(field reflect.StructField) (name string, squash, skip bool
 		name = field.Name
 	}
 	return name, squash, false
+}
+
+// mapstructureTagHasSquash reports whether a tag asks for squash, including
+// tags whose field name is "-". mapstructure honors the squash option even
+// when the name is "-", so validation must not treat that shape as skipped.
+func mapstructureTagHasSquash(field reflect.StructField) bool {
+	tag, ok := field.Tag.Lookup("mapstructure")
+	if !ok {
+		return false
+	}
+	parts := strings.Split(tag, ",")
+	for _, opt := range parts[1:] {
+		if opt == "squash" {
+			return true
+		}
+	}
+	return false
 }
 
 func stringToWeakSliceHookFunc(sep string) mapstructure.DecodeHookFunc {
