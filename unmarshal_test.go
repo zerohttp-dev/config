@@ -1,6 +1,7 @@
 package config
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -1243,5 +1244,20 @@ func TestUnmarshalRejectsSkippedAnonymousPointerEmbed(t *testing.T) {
 	err := l.Unmarshal(&cfg)
 	if err == nil || !strings.Contains(err.Error(), `tagged "-"`) {
 		t.Fatalf("Unmarshal error = %v, want anonymous dash rejection", err)
+	}
+}
+
+type mapstructureTagHasSquashCase struct {
+	Untagged string
+	Named    string `mapstructure:"named"`
+	Squashed string `mapstructure:",squash"`
+}
+
+func TestMapstructureTagHasSquash(t *testing.T) {
+	typ := reflect.TypeFor[mapstructureTagHasSquashCase]()
+	for i, want := range []bool{false, false, true} {
+		if got := mapstructureTagHasSquash(typ.Field(i)); got != want {
+			t.Fatalf("field %d: got %v, want %v", i, got, want)
+		}
 	}
 }
