@@ -1,7 +1,11 @@
 package config
 
 import (
+	"errors"
+	"io/fs"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -91,6 +95,83 @@ func TestStrictConfigKeys(t *testing.T) {
 			t.Errorf("server.addr = %q, want :9090", got)
 		}
 	})
+}
+
+func TestStrictAcceptsRegisteredFieldsWithoutFlags(t *testing.T) {
+	dir := isolate(t)
+	writeConfig(t, dir, "config.toml", "password = \"file-password\"\napi_key = \"file-key\"\nno_flag = \"file-value\"\nname = \"ok\"\n\n[nested]\nvalue = \"file-nested\"\n")
+
+	type cfg struct {
+		Password string `mapstructure:"password" flag:"-"`
+		APIKey   string `mapstructure:"api_key"`
+		NoFlag   string `mapstructure:"no_flag" flag:"-"`
+		Name     string `mapstructure:"name"`
+		Nested   struct {
+			Value string `mapstructure:"value"`
+		} `mapstructure:"nested" flag:"-"`
+	}
+	c := cfg{
+		Password: "default-password",
+		APIKey:   "default-key",
+		NoFlag:   "default-value",
+		Name:     "default-name",
+	}
+
+	l := New("app", WithArgs(), WithStrict())
+	if err := l.Register(&c); err != nil {
+		t.Fatalf("Register: %v", err)
+	}
+	if err := l.Load(); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	for key, want := range map[string]string{
+		"password":     "file-password",
+		"api_key":      "file-key",
+		"no_flag":      "file-value",
+		"name":         "ok",
+		"nested.value": "file-nested",
+	} {
+		if got := mustGet[string](t, l, key); got != want {
+			t.Errorf("%s = %q, want %q", key, got, want)
+		}
+	}
+}
+
+func TestStrictRejectsScalarShadow(t *testing.T) {
+	dir := isolate(t)
+	writeConfig(t, dir, "config.toml", "[server]\ntimeout = 30\n")
+
+	type inner struct {
+		Seconds int `mapstructure:"seconds"`
+	}
+	type cfg struct {
+		Server struct {
+			Timeout inner `mapstructure:"timeout"`
+		} `mapstructure:"server"`
+	}
+	defaults := cfg{}
+	defaults.Server.Timeout.Seconds = 5
+
+	l := New("app", WithArgs(), WithStrict())
+	if err := l.Register(&defaults); err != nil {
+		t.Fatalf("Register: %v", err)
+	}
+	err := l.Load()
+	if err == nil || !strings.Contains(err.Error(), "server.timeout") {
+		t.Fatalf("Load error = %v, want scalar shadow rejection", err)
+	}
+
+	writeConfig(t, dir, "config.toml", "[server.timeout]\nseconds = 30\n")
+	l = New("app", WithArgs(), WithStrict())
+	if err := l.Register(&defaults); err != nil {
+		t.Fatalf("Register: %v", err)
+	}
+	if err := l.Load(); err != nil {
+		t.Fatalf("Load with table: %v", err)
+	}
+	if got := mustGet[int](t, l, "server.timeout.seconds"); got != 30 {
+		t.Errorf("seconds = %d, want the config file value 30", got)
+	}
 }
 
 func TestRequireConfigFile(t *testing.T) {
@@ -200,6 +281,88 @@ func TestConfigFilePermissionCheck(t *testing.T) {
 			t.Errorf("server.addr = %q, want :9090", got)
 		}
 	})
+}
+
+func TestConfigFileSearchPermissionError(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("file modes are synthesized on Windows")
+	}
+	if os.Geteuid() == 0 {
+		t.Skip("root bypasses directory permissions")
+	}
+
+	dir := isolate(t)
+	search := filepath.Join(dir, "search")
+	if err := os.Mkdir(search, 0o700); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	writeConfig(t, search, "config.toml", "addr = \"from-file\"\n")
+	if err := os.Chmod(search, 0o000); err != nil {
+		t.Fatalf("chmod: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := os.Chmod(search, 0o700); err != nil { //nolint:gosec // restore the test directory permissions
+			t.Errorf("restore search permissions: %v", err)
+		}
+	})
+
+	l := New("app", WithArgs(), WithSearchPaths(search))
+	mustBind(t, l, "addr", "addr", ":8080", "listen address")
+
+	err := l.Load()
+	if err == nil {
+		t.Fatal("Load succeeded despite a permission error while searching for the config file")
+	}
+	if !errors.Is(err, fs.ErrPermission) {
+		t.Fatalf("Load error = %v, want a permission error", err)
+	}
+}
+
+func TestConfigPathErrorRedactsCredentials(t *testing.T) {
+	isolate(t)
+	t.Setenv("APP_CONFIG", "postgres://admin:hunter2@db/prod")
+
+	l := New("app", WithArgs())
+	mustBind(t, l, "addr", "addr", ":8080", "listen address")
+
+	err := l.Load()
+	if err == nil {
+		t.Fatal("Load succeeded with a DSN as the config path")
+	}
+	message := err.Error()
+	if strings.Contains(message, "hunter2") || strings.Contains(message, "admin") {
+		t.Fatalf("Load error leaks credentials: %v", err)
+	}
+	if !strings.Contains(message, "xxxxx") {
+		t.Fatalf("Load error does not show the redacted path: %v", err)
+	}
+}
+
+func TestConfigFilePermissionCheckRejectsACL(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("macOS ACLs are inspected only on macOS")
+	}
+
+	dir := isolate(t)
+	path := writeConfig(t, dir, "config.toml", "addr = \"from-file\"\n")
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("stat: %v", err)
+	}
+	if mode := info.Mode().Perm(); mode != 0o600 {
+		t.Fatalf("mode = %#o, want 0600 so only the ACL grants other access", mode)
+	}
+	if out, err := exec.Command("chmod", "+a", "everyone allow read", path).CombinedOutput(); err != nil { //nolint:gosec // the path is a test fixture, not user input
+		t.Skipf("chmod +a is not supported here: %v %s", err, out)
+	}
+
+	l := New("app", WithArgs("--config", path))
+	mustBind(t, l, "addr", "addr", ":8080", "listen address")
+
+	err = l.Load()
+	if err == nil || !strings.Contains(err.Error(), "ACL entry") {
+		t.Fatalf("Load error = %v, want an ACL rejection", err)
+	}
 }
 
 func TestWithSearchPathAppends(t *testing.T) {

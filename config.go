@@ -3,7 +3,9 @@ package config
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -76,7 +78,9 @@ func WithSearchPath(paths ...string) Option {
 }
 
 // WithStrict makes Load return an error when the config file contains a key
-// that was not registered with Bind, BindSlice, BindMap, or Register.
+// that was not registered with Bind, BindSlice, BindMap, or Register. Fields
+// for which Register skips the flag count as registered, and a scalar or array
+// value that shadows a registered nested key is rejected.
 func WithStrict() Option {
 	return func(l *Loader) { l.strict = true }
 }
@@ -89,8 +93,9 @@ func WithRequireConfigFile() Option {
 
 // WithConfigFilePermissionCheck is kept for compatibility: config file
 // permission checks are enabled by default. The check rejects files readable
-// or writable by group or other users, and on Unix files not owned by the
-// current user. It is skipped on Windows, where file modes are synthesized.
+// or writable by group or other users, on Unix files not owned by the current
+// user, and on macOS files with an ACL allow entry for a group or another
+// user. It is skipped on Windows, where file modes are synthesized.
 func WithConfigFilePermissionCheck() Option {
 	return func(l *Loader) { l.checkConfigPermissions = true }
 }
@@ -322,8 +327,10 @@ func (l *Loader) shorthandFor(flag string) (string, error) {
 
 // BindSlice registers a comma-separated slice flag and its config key. T is
 // one of the types in SliceElement. []time.Duration uses duration syntax such
-// as 1s. BindSlice returns an error when the flag or key is already registered
-// or the element type is unsupported.
+// as 1s. Elements follow CSV rules, so quotes protect commas and empty elements
+// are preserved. Environment variables use the same syntax. BindSlice returns
+// an error when the flag or key is already registered or the element type is
+// unsupported.
 func (l *Loader) BindSlice[T SliceElement](flag, key string, def []T, usage string) error {
 	return l.registerSlice(flag, key, def, usage, reflect.SliceOf(reflect.TypeFor[T]()), true)
 }
@@ -463,8 +470,10 @@ func (l *Loader) bind(flag, key string, typ reflect.Type, def any, explicit bool
 // type's extension in the configured search paths. For YAML both .yaml and
 // .yml are searched, in that order, and both are accepted for an explicit
 // file. An explicit file without an extension is read using the configured
-// type. A missing searched file is ignored unless WithRequireConfigFile is
-// set. WithStrict rejects config file keys that were not registered.
+// type. A searched file is ignored only when it does not exist; other stat
+// errors, such as permission denied, are returned. WithStrict rejects config
+// file keys that were not registered. Errors redact URL userinfo from config
+// paths.
 //
 // Load returns an error when the application name is empty.
 func (l *Loader) Load() error {
@@ -490,10 +499,18 @@ func (l *Loader) Load() error {
 	l.env = snapshotEnv()
 
 	if path == "" {
-		path = l.findConfigFile()
+		found, err := l.findConfigFile()
+		if err != nil {
+			return err
+		}
+		path = found
 	}
 	if path == "" && l.requireConfigFile {
-		return fmt.Errorf("config: no config file found in search paths %v", l.searchPaths)
+		paths := make([]string, len(l.searchPaths))
+		for i, searchPath := range l.searchPaths {
+			paths[i] = displayPath(os.ExpandEnv(searchPath))
+		}
+		return fmt.Errorf("config: no config file found in search paths %v", paths)
 	}
 	if path != "" {
 		// Check before reading so a secret-bearing file with insecure
@@ -548,11 +565,13 @@ func (l *Loader) validateUnknownKeys() error {
 		return nil
 	}
 	slices.Sort(unknown)
-	return fmt.Errorf("config file %q contains unknown keys: %s", l.configPath, strings.Join(unknown, ", "))
+	return fmt.Errorf("config file %q contains unknown keys: %s", displayPath(l.configPath), strings.Join(unknown, ", "))
 }
 
 // isRegisteredKey reports whether key is a registered spec, a child of a
-// registered map, or a parent of registered specs.
+// registered map, or a table that contains registered specs. A scalar or array
+// value at a key that only contains registered specs is not a table, so it
+// shadows those specs and is rejected.
 func (l *Loader) isRegisteredKey(key string) bool {
 	if _, ok := l.specs[key]; ok {
 		return true
@@ -570,36 +589,81 @@ func (l *Loader) isRegisteredKey(key string) bool {
 	prefix := key + "."
 	for specKey := range l.specs {
 		if strings.HasPrefix(specKey, prefix) {
-			return true
+			return isTableValue(l.v.Get(key))
 		}
 	}
 	return false
 }
 
+func isTableValue(value any) bool {
+	if value == nil {
+		return false
+	}
+	return reflect.ValueOf(value).Kind() == reflect.Map
+}
+
+// displayPath redacts URL userinfo from a path before it is written to an
+// error. The config path can come from --config or <PREFIX>_CONFIG, and a value
+// that looks like a DSN must not leak its credentials into logs.
+func displayPath(path string) string {
+	parsed, err := url.Parse(path)
+	if err != nil || parsed.Scheme == "" || parsed.User == nil {
+		return path
+	}
+	parsed.User = url.User("xxxxx")
+	return parsed.String()
+}
+
+// redactPathError replaces path with its redacted form in the error message
+// while keeping the original error available to errors.Is and errors.As.
+func redactPathError(err error, path string) error {
+	shown := displayPath(path)
+	if shown == path {
+		return err
+	}
+	return &redactedError{err: err, message: strings.ReplaceAll(err.Error(), path, shown)}
+}
+
+type redactedError struct {
+	err     error
+	message string
+}
+
+func (e *redactedError) Error() string { return e.message }
+
+func (e *redactedError) Unwrap() error { return e.err }
+
 func (l *Loader) readConfig(path string) error {
 	ext := strings.TrimPrefix(strings.ToLower(filepath.Ext(path)), ".")
 	if ext != "" && !slices.Contains(l.configExtensions(), ext) {
-		return fmt.Errorf("config file %q must have a %s extension", path, l.extensionDescription())
+		return fmt.Errorf("config file %q must have a %s extension", displayPath(path), l.extensionDescription())
 	}
 
 	l.v.SetConfigFile(path)
 	if err := l.v.ReadInConfig(); err != nil {
-		return fmt.Errorf("read config file %q: %w", path, err)
+		return fmt.Errorf("read config file %q: %w", displayPath(path), redactPathError(err, path))
 	}
 	return nil
 }
 
-func (l *Loader) findConfigFile() string {
+func (l *Loader) findConfigFile() (string, error) {
 	for _, dir := range l.searchPaths {
 		dir = os.ExpandEnv(dir)
 		for _, ext := range l.configExtensions() {
 			path := filepath.Join(dir, l.configName+"."+ext)
-			if info, err := os.Stat(path); err == nil && !info.IsDir() {
-				return path
+			info, err := os.Stat(path)
+			if err != nil {
+				if errors.Is(err, fs.ErrNotExist) {
+					continue
+				}
+				return "", fmt.Errorf("stat config file %q: %w", displayPath(path), redactPathError(err, path))
+			}
+			if !info.IsDir() {
+				return path, nil
 			}
 		}
 	}
-	return ""
+	return "", nil
 }
 
 func (l *Loader) configExtensions() []string {
@@ -909,15 +973,4 @@ func snapshotEnv() map[string]string {
 		}
 	}
 	return env
-}
-
-func splitList(value string) []string {
-	parts := strings.Split(value, ",")
-	out := make([]string, 0, len(parts))
-	for _, part := range parts {
-		if trimmed := strings.TrimSpace(part); trimmed != "" {
-			out = append(out, trimmed)
-		}
-	}
-	return out
 }

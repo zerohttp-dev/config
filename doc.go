@@ -88,20 +88,27 @@
 // clientkey, hmac, dsn, or databaseurl, or ending in key) never get a flag, and
 // neither does a string field whose default is a URL with userinfo, so those
 // defaults cannot appear in --help or in argv; supply those values through
-// environment variables and use flag:"-" to make the intent explicit. A skipped
-// supported field keeps its default, and flag:"-" on a nested struct skips
-// flags for that whole subtree. Explicit registrations can be mixed with
-// Register, and an explicitly registered key wins regardless of registration
-// order. Recursive struct types are rejected with an error.
+// environment variables or the config file and use flag:"-" to make the intent
+// explicit. A skipped supported field keeps its default, and flag:"-" on a
+// nested struct skips flags for that whole subtree. A field without a flag is
+// still registered: WithStrict accepts its config file key, and its
+// environment variable and config file value are resolved like any other
+// setting. Explicit
+// registrations can be mixed with Register, and an explicitly registered key
+// wins regardless of registration order. Recursive struct types are rejected
+// with an error.
 //
 // Environment variables use the upper-cased application name as a prefix and
 // the dotted TOML key with dots replaced by underscores, so server.addr reads
 // APP_SERVER_ADDR. Slices use comma-separated values, for example
-// APP_CORS_ORIGINS=http://a,http://b. Maps use comma-separated key=value
+// APP_CORS_ORIGINS=http://a,http://b. Environment variables and flags share the
+// same slice syntax: elements are split with CSV rules, so quotes protect
+// commas and empty elements are preserved. Maps use comma-separated key=value
 // pairs, for example APP_LABELS=env=prod,tier=web. JSON arrays and objects are
 // also accepted for any slice or map, including composite values, and allow
-// commas in values. Environment values are read once by Load; changing the
-// environment afterwards does not affect the loader.
+// commas in values; trailing data after the JSON value is rejected.
+// Environment values are read once by Load; changing the environment afterwards
+// does not affect the loader.
 //
 // IsExplicit reports whether a key came from a flag, an environment variable,
 // or the config file rather than only from a default. Use it when a default
@@ -126,14 +133,22 @@
 // extensionless explicit file is read using the configured type.
 //
 // Load rejects an empty application name. WithStrict makes Load reject config
-// file keys that were not registered, and WithRequireConfigFile makes a
-// missing config file an error. WithConfigFile sets an explicit path between
-// APP_CONFIG and the search paths, and WithSearchPath appends to the search
-// paths. WithShorthand assigns a one-character shorthand to a registered flag.
-// Config file permission checks are enabled by default: before reading, Load
-// rejects files that are readable or writable by group or other users and, on
-// Unix, files not owned by the current user. WithoutConfigFilePermissionCheck
-// disables that check. ConfigPath reports the file that was read.
+// file keys that were not registered, including a scalar or array value that
+// shadows a registered nested key; fields for which Register skips the flag
+// count as registered. WithRequireConfigFile makes a missing config file an
+// error. A searched file is ignored only when it does not exist, so other stat
+// errors, such as permission denied, are returned. Errors redact URL userinfo from
+// config paths, so a DSN supplied through --config or APP_CONFIG does not leak
+// its credentials. WithConfigFile sets an explicit path between APP_CONFIG and
+// the search paths, and WithSearchPath appends to the search paths.
+// WithShorthand assigns a one-character shorthand to a registered flag. Config
+// file permission checks are enabled by default: before reading, Load rejects
+// files that are readable or writable by group or other users and, on Unix,
+// files not owned by the current user. On macOS, ACLs are inspected too, and a
+// file with an ACL allow entry for a group or another user is rejected; when
+// the ACLs cannot be inspected, the file is rejected.
+// WithoutConfigFilePermissionCheck disables that check. ConfigPath reports the
+// file that was read.
 //
 // Alternatively, pass a flag set the application already built with
 // WithFlagSet.
@@ -142,4 +157,7 @@
 // fields in RFC 3339 form, slices of scalar elements, and string-keyed maps
 // with scalar values, including fields that have no flag and no default.
 // Fields without an effective value keep the value they had in the target.
+// Unmarshal rejects recursive struct types and unexported squashed pointer
+// fields, which cannot be allocated through reflection, with an error instead
+// of panicking.
 package config

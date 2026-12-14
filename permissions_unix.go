@@ -21,7 +21,7 @@ func checkConfigFileOwner(path string, info os.FileInfo) error {
 		return nil
 	}
 	if int(stat.Uid) != os.Geteuid() {
-		return fmt.Errorf("config file %q is owned by uid %d; the file must be owned by the current user", path, stat.Uid)
+		return fmt.Errorf("config file %q is owned by uid %d; the file must be owned by the current user", displayPath(path), stat.Uid)
 	}
 	return nil
 }
