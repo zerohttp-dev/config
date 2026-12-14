@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 
@@ -499,12 +500,7 @@ func mapstructureTagHasSquash(field reflect.StructField) bool {
 		return false
 	}
 	parts := strings.Split(tag, ",")
-	for _, opt := range parts[1:] {
-		if opt == "squash" {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(parts[1:], "squash")
 }
 
 func stringToWeakSliceHookFunc(sep string) mapstructure.DecodeHookFunc {
