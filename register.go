@@ -85,7 +85,8 @@ func (l *Loader) registerStruct(rt reflect.Type, rv reflect.Value, prefix string
 		}
 
 		allowFlags := registerFlags
-		if field.Tag.Get("flag") == "-" || isSensitiveFieldName(field.Name) {
+		if field.Tag.Get("flag") == "-" || isSensitiveFieldName(field.Name) ||
+			isSensitiveFieldName(name) || isSensitiveFlagName(field, key) {
 			allowFlags = false
 		}
 
@@ -291,6 +292,18 @@ func fieldFlag(field reflect.StructField, key string) (name, usage string, skip 
 	}
 
 	return name, usage, false
+}
+
+// isSensitiveFlagName reports whether the flag name derived from the
+// mapstructure key or an explicit flag tag looks sensitive. Checking only the
+// Go field name misses a non-sensitive name mapped to a sensitive key, such as
+// Pwd with mapstructure:"password", or an explicit flag:"db-password".
+func isSensitiveFlagName(field reflect.StructField, key string) bool {
+	name, _, skip := fieldFlag(field, key)
+	if skip || name == "" {
+		return false
+	}
+	return isSensitiveFieldName(name)
 }
 
 // sensitiveFieldParts are name fragments that mark a field as likely to hold

@@ -1114,3 +1114,77 @@ func TestUnmarshalDurationStrictness(t *testing.T) {
 		}
 	})
 }
+
+func TestUnmarshalRejectsSquashedInterface(t *testing.T) {
+	isolate(t)
+
+	l := New("app", WithArgs())
+	if err := l.Load(); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	var cfg struct {
+		Inner any `mapstructure:",squash"`
+	}
+	err := l.Unmarshal(&cfg)
+	if err == nil || !strings.Contains(err.Error(), "squashed interface") {
+		t.Fatalf("Unmarshal error = %v, want squashed interface error", err)
+	}
+}
+
+type UnmarshalTaggedEmbed struct {
+	Region string `mapstructure:"region"`
+}
+
+func TestUnmarshalRejectsTaggedAnonymousEmbed(t *testing.T) {
+	isolate(t)
+
+	l := New("app", WithArgs())
+	if err := l.Load(); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	var cfg struct {
+		UnmarshalTaggedEmbed `mapstructure:"inner"`
+	}
+	err := l.Unmarshal(&cfg)
+	if err == nil || !strings.Contains(err.Error(), "anonymous embed") {
+		t.Fatalf("Unmarshal error = %v, want anonymous embed error", err)
+	}
+}
+
+type UnmarshalTaggedPointerEmbed struct {
+	Region string `mapstructure:"region"`
+}
+
+type unmarshalTaggedPointerConfig struct {
+	*UnmarshalTaggedPointerEmbed `mapstructure:"inner"`
+}
+
+func TestUnmarshalTaggedAnonymousPointerEmbedMatchesGet(t *testing.T) {
+	isolate(t)
+	t.Setenv("APP_INNER_REGION", "eu")
+
+	l := New("app", WithArgs())
+	if err := l.Register(&unmarshalTaggedPointerConfig{}); err != nil {
+		t.Fatalf("Register: %v", err)
+	}
+	if err := l.Load(); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	var cfg unmarshalTaggedPointerConfig
+	if err := l.Unmarshal(&cfg); err != nil {
+		t.Fatalf("Unmarshal: %v", err)
+	}
+	if cfg.UnmarshalTaggedPointerEmbed == nil {
+		t.Fatal("Unmarshal left the tagged anonymous pointer embed nil")
+	}
+	if cfg.Region != "eu" {
+		t.Fatalf("Region = %q, want eu", cfg.Region)
+	}
+	got, err := l.Get[string]("inner.region")
+	if err != nil || got != "eu" {
+		t.Fatalf("Get(inner.region) = %q, %v, want eu", got, err)
+	}
+}

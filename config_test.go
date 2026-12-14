@@ -633,3 +633,63 @@ func TestSearchPathsExpandEnvironment(t *testing.T) {
 		t.Errorf("server.addr = %q", got)
 	}
 }
+
+func TestDisplayPathRedactsCredentials(t *testing.T) {
+	tests := []struct {
+		name       string
+		path       string
+		secret     string
+		wantSubstr string
+	}{
+		{ //nolint:gosec // redaction test fixture
+			name:       "url userinfo",
+			path:       "postgres://admin:hunter2@db/prod",
+			secret:     "hunter2",
+			wantSubstr: "postgres://xxxxx@db/prod",
+		},
+		{
+			name:       "query credentials",
+			path:       "postgres://db/prod?password=hunter2",
+			secret:     "hunter2",
+			wantSubstr: "password=xxxxx",
+		},
+		{
+			name:       "mysql dsn",
+			path:       "admin:hunter2@tcp(127.0.0.1:3306)/prod",
+			secret:     "hunter2",
+			wantSubstr: "admin:xxxxx@tcp",
+		},
+		{ //nolint:gosec // redaction test fixture
+			name:       "malformed userinfo",
+			path:       "postgres://admin:pa%zz@db/prod",
+			secret:     "pa%zz",
+			wantSubstr: "postgres://xxxxx@db/prod",
+		},
+		{
+			name:       "query token",
+			path:       "postgres://db/prod?token=abc&name=prod",
+			secret:     "abc",
+			wantSubstr: "name=prod",
+		},
+		{
+			name:       "plain path",
+			path:       "/srv/app/config.toml",
+			wantSubstr: "/srv/app/config.toml",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := displayPath(tt.path)
+			if tt.secret != "" && strings.Contains(got, tt.secret) {
+				t.Fatalf("displayPath(%q) = %q, leaks %q", tt.path, got, tt.secret)
+			}
+			if !strings.Contains(got, tt.wantSubstr) {
+				t.Fatalf("displayPath(%q) = %q, want substring %q", tt.path, got, tt.wantSubstr)
+			}
+			if tt.secret == "" && got != tt.path {
+				t.Fatalf("displayPath(%q) = %q, want unchanged", tt.path, got)
+			}
+		})
+	}
+}

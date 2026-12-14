@@ -5,10 +5,10 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
-	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -602,17 +602,25 @@ func isTableValue(value any) bool {
 	return reflect.ValueOf(value).Kind() == reflect.Map
 }
 
-// displayPath redacts URL userinfo from a path before it is written to an
-// error. The config path can come from --config or <PREFIX>_CONFIG, and a value
-// that looks like a DSN must not leak its credentials into logs.
+// displayPath redacts credentials from a path before it is written to an
+// error. The config path can come from --config or <PREFIX>_CONFIG, and a
+// value that looks like a DSN or URL must not leak its credentials into logs.
+// It covers URL userinfo, MySQL-style user:password@ DSN prefixes, and
+// sensitive query parameters. Malformed userinfo is redacted too, because
+// url.Parse rejects it but the raw path would still expose the password.
 func displayPath(path string) string {
-	parsed, err := url.Parse(path)
-	if err != nil || parsed.Scheme == "" || parsed.User == nil {
-		return path
-	}
-	parsed.User = url.User("xxxxx")
-	return parsed.String()
+	path = pathUserinfoPattern.ReplaceAllString(path, "${1}xxxxx@")
+	path = pathDSNPattern.ReplaceAllString(path, "${1}:xxxxx@")
+	return pathQuerySecretPattern.ReplaceAllString(path, "${1}xxxxx")
 }
+
+var (
+	pathUserinfoPattern    = regexp.MustCompile(`(?i)^([a-z][a-z0-9+.-]*://)([^/\s]*)@`)
+	pathDSNPattern         = regexp.MustCompile(`^([^/:\s]+):([^@/\s]+)@`)
+	pathQuerySecretPattern = regexp.MustCompile(
+		`(?i)([?&](?:password|passwd|secret|token|access[_-]?token|refresh[_-]?token|client[_-]?secret|api[_-]?key|apikey|credential|credentials|sig|signature)=)[^&#\s]*`,
+	)
+)
 
 // redactPathError replaces path with its redacted form in the error message
 // while keeping the original error available to errors.Is and errors.As.
