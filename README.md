@@ -1,6 +1,7 @@
 # zerohttp config
 
 [![test](https://github.com/zerohttp-dev/config/actions/workflows/test.yaml/badge.svg)](https://github.com/zerohttp-dev/config/actions/workflows/test.yaml)
+[![Coverage Status](https://coveralls.io/repos/github/zerohttp-dev/config/badge.svg?branch=master)](https://coveralls.io/github/zerohttp-dev/config?branch=master)
 
 Configuration loader for zerohttp applications. It reads TOML or YAML files, environment variables, and command-line flags, and resolves them with a fixed precedence:
 
