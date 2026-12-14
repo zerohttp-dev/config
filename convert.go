@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"reflect"
 	"strconv"
@@ -504,7 +505,10 @@ func sliceItems(elem reflect.Type, raw any) ([]any, error) {
 		if !isConvertibleElement(elem) {
 			return nil, errNotApplicable
 		}
-		parts := splitList(value)
+		parts, err := sliceFlagParts(elem, value)
+		if err != nil {
+			return nil, fmt.Errorf("invalid list")
+		}
 		values := make([]any, len(parts))
 		for i, part := range parts {
 			converted, err := convertElement(elem, part)
@@ -644,5 +648,12 @@ func parseMapPairs(value string) (map[string]any, error) {
 func decodeJSON(value string, out any) error {
 	decoder := json.NewDecoder(strings.NewReader(value))
 	decoder.UseNumber()
-	return decoder.Decode(out)
+	if err := decoder.Decode(out); err != nil {
+		return err
+	}
+	var extra any
+	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
+		return fmt.Errorf("trailing data after JSON value")
+	}
+	return nil
 }

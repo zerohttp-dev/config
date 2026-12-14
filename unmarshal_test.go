@@ -67,6 +67,53 @@ func TestUnmarshalSquashesAnonymousEmbeddedStruct(t *testing.T) {
 	}
 }
 
+func TestUnmarshalRejectsUnexportedSquashPointer(t *testing.T) {
+	type embed struct {
+		Addr string `mapstructure:"addr"`
+	}
+	type cfg struct {
+		*embed `mapstructure:",squash"`
+	}
+
+	l := New("app", WithArgs())
+	if err := l.Load(); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	err := l.Unmarshal(&cfg{})
+	if err == nil || !strings.Contains(err.Error(), "unexported squashed pointer") {
+		t.Fatalf("Unmarshal error = %v, want an unexported pointer rejection", err)
+	}
+}
+
+func TestUnmarshalAllocatesExportedSquashPointer(t *testing.T) {
+	type Embed struct {
+		Region string `mapstructure:"region"`
+	}
+	type cfg struct {
+		*Embed `mapstructure:",squash"`
+	}
+
+	isolate(t)
+	t.Setenv("APP_REGION", "env-region")
+
+	l := New("app", WithArgs())
+	if err := l.Load(); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	var target cfg
+	if err := l.Unmarshal(&target); err != nil {
+		t.Fatalf("Unmarshal: %v", err)
+	}
+	if target.Embed == nil {
+		t.Fatal("Embed = nil, want an allocated embedded pointer")
+	}
+	if target.Region != "env-region" {
+		t.Errorf("Region = %q, want env-region", target.Region)
+	}
+}
+
 func TestUnmarshalBindsEnvironmentWithoutDefaults(t *testing.T) {
 	dir := isolate(t)
 	writeConfig(t, dir, "config.toml", `

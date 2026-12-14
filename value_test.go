@@ -316,6 +316,88 @@ func TestGettersHonorEnvironmentForms(t *testing.T) {
 	assertLists(t, l)
 }
 
+func TestJSONTrailingDataRejected(t *testing.T) {
+	t.Run("array", func(t *testing.T) {
+		isolate(t)
+		t.Setenv("APP_TAGS", `["trusted"] ["attacker"]`)
+		l := New("app", WithArgs())
+		mustBindSlice(t, l, "tags", "tags", []string(nil), "")
+
+		err := l.Load()
+		if err == nil || !strings.Contains(err.Error(), "invalid JSON array") {
+			t.Fatalf("Load error = %v, want trailing data rejection", err)
+		}
+	})
+
+	t.Run("object", func(t *testing.T) {
+		isolate(t)
+		t.Setenv("APP_LABELS", `{"a":"one"} {"a":"two"} trailing`)
+		l := New("app", WithArgs())
+		mustBindMap(t, l, "labels", "labels", map[string]string(nil), "")
+
+		err := l.Load()
+		if err == nil || !strings.Contains(err.Error(), "invalid JSON object") {
+			t.Fatalf("Load error = %v, want trailing data rejection", err)
+		}
+	})
+
+	t.Run("trailing whitespace", func(t *testing.T) {
+		isolate(t)
+		t.Setenv("APP_TAGS", " [\"a\", \"b\"] \n")
+		l := New("app", WithArgs())
+		mustBindSlice(t, l, "tags", "tags", []string(nil), "")
+		if err := l.Load(); err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		if got := mustGetSlice[string](t, l, "tags"); len(got) != 2 || got[0] != "a" || got[1] != "b" {
+			t.Errorf("tags = %v, want [a b]", got)
+		}
+	})
+}
+
+func TestSliceSyntaxConsistent(t *testing.T) {
+	cases := []struct {
+		name  string
+		value string
+		want  []string
+	}{
+		{"empty element", "a,,b", []string{"a", "", "b"}},
+		{"spaces", "a, b", []string{"a", "b"}},
+		{"quoted comma", `"a,b",c`, []string{"a,b", "c"}},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			isolate(t)
+			t.Setenv("APP_TAGS", tc.value)
+
+			envLoader := New("app", WithArgs())
+			mustBindSlice(t, envLoader, "tags", "tags", []string(nil), "")
+			if err := envLoader.Load(); err != nil {
+				t.Fatalf("environment Load: %v", err)
+			}
+			envValue := mustGetSlice[string](t, envLoader, "tags")
+
+			flagLoader := New("app", WithArgs("--tags", tc.value))
+			mustBindSlice(t, flagLoader, "tags", "tags", []string(nil), "")
+			if err := flagLoader.Load(); err != nil {
+				t.Fatalf("flag Load: %v", err)
+			}
+			flagValue := mustGetSlice[string](t, flagLoader, "tags")
+
+			if !reflect.DeepEqual(envValue, tc.want) {
+				t.Errorf("environment value = %q, want %q", envValue, tc.want)
+			}
+			if !reflect.DeepEqual(flagValue, tc.want) {
+				t.Errorf("flag value = %q, want %q", flagValue, tc.want)
+			}
+			if !reflect.DeepEqual(envValue, flagValue) {
+				t.Errorf("environment value %q and flag value %q differ", envValue, flagValue)
+			}
+		})
+	}
+}
+
 func TestNumericOverflow(t *testing.T) {
 	t.Run("environment", func(t *testing.T) {
 		isolate(t)

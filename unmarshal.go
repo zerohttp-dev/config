@@ -23,7 +23,8 @@ var timeType = reflect.TypeFor[time.Time]()
 // StringSlice flag syntax, and JSON arrays. Maps use comma-separated key=value
 // pairs and JSON objects. JSON also covers slices and maps with composite
 // values. Struct fields are traversed recursively using mapstructure tags.
-// Recursive struct types are rejected with an error.
+// Recursive struct types and unexported squashed pointer fields, which cannot
+// be allocated through reflection, are rejected with an error.
 func (l *Loader) Unmarshal(target any) error {
 	if target == nil {
 		return fmt.Errorf("config: nil unmarshal target")
@@ -31,6 +32,9 @@ func (l *Loader) Unmarshal(target any) error {
 	rv := reflect.ValueOf(target)
 	if rv.Kind() != reflect.Pointer || rv.IsNil() {
 		return fmt.Errorf("config: nil unmarshal target")
+	}
+	if err := checkUnmarshalTargetType(rv.Type(), make(map[reflect.Type]bool)); err != nil {
+		return err
 	}
 
 	settings := make(map[string]any)
@@ -106,6 +110,51 @@ func isStrictScalarType(typ reflect.Type) bool {
 	default:
 		return false
 	}
+}
+
+// checkUnmarshalTargetType rejects target types that mapstructure cannot decode
+// without panicking. mapstructure allocates a nil squashed pointer field before
+// it decodes the field, which fails when the field is unexported.
+func checkUnmarshalTargetType(typ reflect.Type, path map[reflect.Type]bool) error {
+	for typ.Kind() == reflect.Pointer {
+		typ = typ.Elem()
+	}
+	switch typ.Kind() {
+	case reflect.Map:
+		if err := checkUnmarshalTargetType(typ.Key(), path); err != nil {
+			return err
+		}
+		return checkUnmarshalTargetType(typ.Elem(), path)
+	case reflect.Slice, reflect.Array:
+		return checkUnmarshalTargetType(typ.Elem(), path)
+	case reflect.Struct:
+		if typ == timeType || path[typ] {
+			return nil
+		}
+		path[typ] = true
+		defer delete(path, typ)
+		for field := range typ.Fields() {
+			_, squash, skip := mapstructureName(field)
+			if skip {
+				continue
+			}
+			if !field.IsExported() {
+				if squash && field.Type.Kind() == reflect.Pointer && field.Type.Elem().Kind() == reflect.Struct {
+					return fmt.Errorf("config: cannot unmarshal into unexported squashed pointer field %q of type %s; use an exported type", field.Name, field.Type)
+				}
+				if squash {
+					if err := checkUnmarshalTargetType(field.Type, path); err != nil {
+						return err
+					}
+				}
+				continue
+			}
+			if err := checkUnmarshalTargetType(field.Type, path); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // collect builds the effective settings map for the target struct.

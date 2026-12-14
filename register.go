@@ -150,7 +150,7 @@ func (l *Loader) registerField(field reflect.StructField, fv reflect.Value, key 
 		registerFlag = false
 	}
 	if skip || !registerFlag {
-		l.setDefault(key, fv)
+		l.registerDefault(key, fv)
 		return nil
 	}
 	if l.fs.Lookup(flag) != nil {
@@ -169,11 +169,11 @@ func (l *Loader) registerField(field reflect.StructField, fv reflect.Value, key 
 		case reflect.String, reflect.Bool, reflect.Int, reflect.Int32, reflect.Int64, reflect.Uint, reflect.Float32, reflect.Float64:
 			return l.registerSlice(flag, key, fv.Interface(), usage, fv.Type(), false)
 		default:
-			l.setDefault(key, fv)
+			l.registerDefault(key, fv)
 		}
 	case reflect.Map:
 		if fv.Type().Key().Kind() != reflect.String {
-			l.setDefault(key, fv)
+			l.registerDefault(key, fv)
 			return nil
 		}
 		elem := fv.Type().Elem()
@@ -181,42 +181,65 @@ func (l *Loader) registerField(field reflect.StructField, fv reflect.Value, key 
 		case reflect.String, reflect.Int, reflect.Int64:
 			return l.registerMap(flag, key, fv.Interface(), usage, fv.Type(), false)
 		default:
-			l.setDefault(key, fv)
+			l.registerDefault(key, fv)
 		}
+	case reflect.Array:
+		l.registerDefault(key, fv)
 	case reflect.Struct:
 		if fv.Type() == timeType {
-			l.setDefault(key, fv)
+			l.registerDefault(key, fv)
 		}
-	default:
-		l.setDefault(key, fv)
 	}
 
 	return nil
 }
 
+// registerDefault records a field without a flag. The spec marks the key as
+// registered for strict validation and lets resolution read its environment
+// variable and config file entry, not only its default.
+func (l *Loader) registerDefault(key string, fv reflect.Value) {
+	l.specs[key] = keySpec{typ: fv.Type(), def: l.setDefault(key, fv)}
+}
+
 // setDefault records a value for a field that has no flag, either through
-// flag:"-" or a skipped parent struct. A zero time.Time is not registered so it
-// cannot overwrite a value supplied by the caller.
-func (l *Loader) setDefault(key string, fv reflect.Value) {
+// flag:"-" or a skipped parent struct, and returns the recorded value. A zero
+// time.Time is not registered so it cannot overwrite a value supplied by the
+// caller. A nil value returns nil and contributes no default.
+func (l *Loader) setDefault(key string, fv reflect.Value) any {
 	switch fv.Kind() {
 	case reflect.String:
-		l.v.SetDefault(key, fv.String())
+		value := fv.String()
+		l.v.SetDefault(key, value)
+		return value
 	case reflect.Bool:
-		l.v.SetDefault(key, fv.Bool())
+		value := fv.Bool()
+		l.v.SetDefault(key, value)
+		return value
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32:
-		l.v.SetDefault(key, int(fv.Int()))
+		value := int(fv.Int())
+		l.v.SetDefault(key, value)
+		return value
 	case reflect.Int64:
 		if fv.Type() == durationType {
-			l.v.SetDefault(key, time.Duration(fv.Int()))
-		} else {
-			l.v.SetDefault(key, fv.Int())
+			value := time.Duration(fv.Int())
+			l.v.SetDefault(key, value)
+			return value
 		}
+		value := fv.Int()
+		l.v.SetDefault(key, value)
+		return value
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32:
-		l.v.SetDefault(key, uint(fv.Uint()))
+		value := uint(fv.Uint())
+		l.v.SetDefault(key, value)
+		return value
 	case reflect.Uint64:
-		l.v.SetDefault(key, fv.Uint())
+		value := fv.Uint()
+		l.v.SetDefault(key, value)
+		return value
 	case reflect.Float32, reflect.Float64:
-		l.v.SetDefault(key, fv.Float())
+		value := fv.Float()
+		l.v.SetDefault(key, value)
+		return value
 	case reflect.Slice:
 		if fv.Type().Elem().Kind() == reflect.String {
 			values := make([]string, fv.Len())
@@ -224,24 +247,33 @@ func (l *Loader) setDefault(key string, fv reflect.Value) {
 				values[i] = fv.Index(i).String()
 			}
 			l.v.SetDefault(key, values)
-			return
+			return values
 		}
 		if fv.CanInterface() && !fv.IsNil() {
-			l.v.SetDefault(key, fv.Interface())
+			value := fv.Interface()
+			l.v.SetDefault(key, value)
+			return value
 		}
 	case reflect.Map:
 		if fv.CanInterface() && !fv.IsNil() {
-			l.v.SetDefault(key, fv.Interface())
+			value := fv.Interface()
+			l.v.SetDefault(key, value)
+			return value
 		}
 	case reflect.Struct:
 		if fv.Type() == timeType && !fv.IsZero() && fv.CanInterface() {
-			l.v.SetDefault(key, fv.Interface())
+			value := fv.Interface()
+			l.v.SetDefault(key, value)
+			return value
 		}
 	case reflect.Array:
 		if fv.CanInterface() {
-			l.v.SetDefault(key, fv.Interface())
+			value := fv.Interface()
+			l.v.SetDefault(key, value)
+			return value
 		}
 	}
+	return nil
 }
 
 func fieldFlag(field reflect.StructField, key string) (name, usage string, skip bool) {

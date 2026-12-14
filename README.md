@@ -81,7 +81,9 @@ if err := loader.Unmarshal(&cfg); err != nil {
 }
 ```
 
-Names default to the lower-cased `mapstructure` key with dots and underscores replaced by hyphens. Use `flag:"name"` to override a flag name, `flag:"-"` to skip a flag, and `usage:"..."` for help text. Fields whose names look sensitive (`Secret`, `Password`, `Token`, `Credential`, `APIKey`, `PrivateKey`, `HMACKey`, `DSN`, `DatabaseURL`, names ending in `Key`, and similar) never get a flag, and neither does a string field whose default is a URL containing userinfo, so their defaults cannot appear in `--help` or in argv; set those values with environment variables, and add `flag:"-"` to make the intent explicit. Explicit `Bind`, `BindSlice`, and `BindMap` registrations override `Register` fields with the same key, regardless of registration order.
+Names default to the lower-cased `mapstructure` key with dots and underscores replaced by hyphens. Use `flag:"name"` to override a flag name, `flag:"-"` to skip a flag, and `usage:"..."` for help text. Fields whose names look sensitive (`Secret`, `Password`, `Token`, `Credential`, `APIKey`, `PrivateKey`, `HMACKey`, `DSN`, `DatabaseURL`, names ending in `Key`, and similar) never get a flag, and neither does a string field whose default is a URL containing userinfo, so their defaults cannot appear in `--help` or in argv; set those values with environment variables or the config file, and add `flag:"-"` to make the intent explicit. A field for which `Register` skips the flag through `flag:"-"` or the sensitive-name rule is still registered: `WithStrict` accepts its config file key, and its environment variable and config file value are resolved like any other setting. Explicit `Bind`, `BindSlice`, and `BindMap` registrations override `Register` fields with the same key, regardless of registration order.
+
+`Unmarshal` rejects recursive struct types and unexported squashed pointer fields, which cannot be allocated through reflection, with an error instead of panicking.
 
 ## Environment variables
 
@@ -92,7 +94,7 @@ MYSERVICE_SERVER_ADDR
 MYSERVICE_METRICS_ENABLED
 ```
 
-Slices accept comma-separated values or a JSON array. Maps accept comma-separated `key=value` pairs or a JSON object:
+Slices accept comma-separated values or a JSON array. Environment variables and flags use the same slice syntax: elements are split with CSV rules, so quotes protect commas and empty elements are preserved. Maps accept comma-separated `key=value` pairs or a JSON object:
 
 ```text
 MYSERVICE_ORIGINS=https://a.example,https://b.example
@@ -106,7 +108,7 @@ Values are read once by `Load`. Changing the environment afterwards does not aff
 
 The file is selected by `--config`, then `MYSERVICE_CONFIG`, then `WithConfigFile`, then the first file named `config.<ext>` in the search paths. The default type is TOML; use `WithConfigType("yaml")` for YAML. Only the configured type is searched, so a stray `config.json` cannot replace `config.toml`. For YAML, both `.yaml` and `.yml` are accepted. An explicit file with an unrecognized extension is rejected, while an extensionless explicit file is read using the configured type.
 
-`WithSearchPath` appends to the search paths, `WithRequireConfigFile` makes a missing file an error, and `WithStrict` rejects config file keys that were not registered. `WithShorthand` assigns a one-character shorthand to a flag registered with `Bind`, `BindSlice`, `BindMap`, or `Register`. Config file permission checks are enabled by default: before reading, `Load` rejects files that are readable or writable by group or other users, and on Unix files not owned by the current user. Use `WithoutConfigFilePermissionCheck` when another mechanism protects the file.
+`WithSearchPath` appends to the search paths, `WithRequireConfigFile` makes a missing file an error, and `WithStrict` rejects config file keys that were not registered. Fields registered by `Register` without a flag count as registered, and a scalar or array value that shadows a registered nested key is rejected. A searched file is ignored only when it does not exist; other `stat` errors, such as permission denied, are returned. Errors redact URL userinfo from config paths, so a DSN supplied through `--config` or `MYSERVICE_CONFIG` does not leak its credentials. `WithShorthand` assigns a one-character shorthand to a flag registered with `Bind`, `BindSlice`, `BindMap`, or `Register`. Config file permission checks are enabled by default: before reading, `Load` rejects files that are readable or writable by group or other users, and on Unix files not owned by the current user. On macOS, ACLs are inspected too, and a file with an ACL allow entry for a group or another user is rejected; if the ACLs cannot be inspected, the file is rejected. Use `WithoutConfigFilePermissionCheck` when another mechanism protects the file.
 
 ## API
 

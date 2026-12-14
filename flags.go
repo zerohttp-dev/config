@@ -176,7 +176,11 @@ func sliceFlagParts(elem reflect.Type, value string) ([]string, error) {
 		}
 		return parts, nil
 	default:
-		return strings.Split(value, ","), nil
+		parts := strings.Split(value, ",")
+		for i := range parts {
+			parts[i] = strings.TrimSpace(parts[i])
+		}
+		return parts, nil
 	}
 }
 
@@ -195,7 +199,9 @@ func mapFlagParts(value string) ([]string, error) {
 }
 
 func readCSVList(value string) ([]string, error) {
-	return csv.NewReader(strings.NewReader(value)).Read()
+	reader := csv.NewReader(strings.NewReader(value))
+	reader.TrimLeadingSpace = true
+	return reader.Read()
 }
 
 func writeCSVList(values []string) string {
