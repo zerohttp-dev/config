@@ -67,6 +67,194 @@ func TestUnmarshalSquashesAnonymousEmbeddedStruct(t *testing.T) {
 	}
 }
 
+type UnmarshalPointerEmbed struct {
+	Enabled bool   `mapstructure:"enabled"`
+	Secret  string `mapstructure:"secret"`
+	Ignored string `mapstructure:"-"`
+	hidden  string
+}
+
+type UnmarshalPointerEmbedChildConfig struct {
+	Port int `mapstructure:"port"`
+}
+
+type UnmarshalPointerEmbedChild struct {
+	Child *UnmarshalPointerEmbedChildConfig `mapstructure:"child"`
+}
+
+type UnmarshalValueEmbed struct {
+	Flag bool `mapstructure:"flag"`
+}
+
+type UnmarshalPointerEmbedWithValue struct {
+	UnmarshalValueEmbed
+}
+
+type unmarshalPointerEmbedConfig struct {
+	*UnmarshalPointerEmbed
+}
+
+type UnmarshalPointerEmbedMiddle struct {
+	Region string `mapstructure:"region"`
+	*UnmarshalPointerEmbed
+}
+
+type unmarshalNestedPointerEmbedConfig struct {
+	Server *UnmarshalPointerEmbedMiddle `mapstructure:"server"`
+}
+
+type unmarshalUnconfiguredPointerConfig struct {
+	Server *UnmarshalPointerEmbedMiddle `mapstructure:"server"`
+	Other  string                       `mapstructure:"other"`
+}
+
+func TestUnmarshalAllocatesNilAnonymousPointerEmbed(t *testing.T) {
+	isolate(t)
+	t.Setenv("APP_ENABLED", "true")
+	t.Setenv("APP_SECRET", "s3cr3t-from-env")
+
+	l := New("app", WithArgs())
+	if err := l.Load(); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	var cfg unmarshalPointerEmbedConfig
+	if err := l.Unmarshal(&cfg); err != nil {
+		t.Fatalf("Unmarshal: %v", err)
+	}
+	if cfg.UnmarshalPointerEmbed == nil {
+		t.Fatal("Unmarshal left the anonymous pointer embed nil")
+	}
+	if !cfg.Enabled || cfg.Secret != "s3cr3t-from-env" {
+		t.Fatalf("decoded enabled=%v secret=%q, want true and the environment value", cfg.Enabled, cfg.Secret)
+	}
+	cfg.hidden = "preserved"
+	if cfg.hidden != "preserved" {
+		t.Fatal("unexported field is not addressable after allocation")
+	}
+}
+
+type unmarshalChildPointerEmbedConfig struct {
+	*UnmarshalPointerEmbedChild
+}
+
+type unmarshalValueInsidePointerConfig struct {
+	*UnmarshalPointerEmbedWithValue
+}
+
+func TestUnmarshalAllocatesPointerEmbedForNamedChildSettings(t *testing.T) {
+	isolate(t)
+	t.Setenv("APP_CHILD_PORT", "8080")
+
+	l := New("app", WithArgs())
+	if err := l.Bind("child-port", "child.port", 0, ""); err != nil {
+		t.Fatalf("Bind: %v", err)
+	}
+	if err := l.Load(); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	var cfg unmarshalChildPointerEmbedConfig
+	if err := l.Unmarshal(&cfg); err != nil {
+		t.Fatalf("Unmarshal: %v", err)
+	}
+	if cfg.UnmarshalPointerEmbedChild == nil || cfg.Child == nil {
+		t.Fatal("Unmarshal left a pointer embed or its named child section nil")
+	}
+	if cfg.Child.Port != 8080 {
+		t.Fatalf("Child.Port = %d, want 8080", cfg.Child.Port)
+	}
+}
+
+func TestUnmarshalAllocatesPointerEmbedWithSquashedValue(t *testing.T) {
+	isolate(t)
+	t.Setenv("APP_FLAG", "true")
+
+	l := New("app", WithArgs())
+	if err := l.Load(); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	var cfg unmarshalValueInsidePointerConfig
+	if err := l.Unmarshal(&cfg); err != nil {
+		t.Fatalf("Unmarshal: %v", err)
+	}
+	if cfg.UnmarshalPointerEmbedWithValue == nil {
+		t.Fatal("Unmarshal left the pointer embed nil")
+	}
+	if !cfg.Flag {
+		t.Fatal("Unmarshal lost the value of the squashed struct inside the pointer embed")
+	}
+}
+
+func TestUnmarshalAllocatesNestedAnonymousPointerEmbed(t *testing.T) {
+	isolate(t)
+	t.Setenv("APP_SERVER_REGION", "eu")
+
+	l := New("app", WithArgs())
+	if err := l.Bind("server-region", "server.region", "", ""); err != nil {
+		t.Fatalf("Bind: %v", err)
+	}
+	if err := l.Load(); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	var cfg unmarshalNestedPointerEmbedConfig
+	if err := l.Unmarshal(&cfg); err != nil {
+		t.Fatalf("Unmarshal: %v", err)
+	}
+	if cfg.Server == nil {
+		t.Fatal("Unmarshal left the nested pointer section nil")
+	}
+	if cfg.Server.Region != "eu" {
+		t.Fatalf("Region = %q, want eu", cfg.Server.Region)
+	}
+	if cfg.Server.UnmarshalPointerEmbed != nil {
+		t.Fatalf("Unmarshal allocated an embed with no effective values: %+v", cfg.Server.UnmarshalPointerEmbed)
+	}
+	// The bound key is reported by Get; Unmarshal must agree.
+	got, err := l.Get[string]("server.region")
+	if err != nil || got != "eu" {
+		t.Fatalf("Get(server.region) = %q, %v, want eu", got, err)
+	}
+}
+
+func TestUnmarshalLeavesUnconfiguredPointerSectionNil(t *testing.T) {
+	isolate(t)
+
+	l := New("app", WithArgs())
+	if err := l.Load(); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	var cfg unmarshalUnconfiguredPointerConfig
+	if err := l.Unmarshal(&cfg); err != nil {
+		t.Fatalf("Unmarshal: %v", err)
+	}
+	if cfg.Server != nil {
+		t.Fatalf("Unmarshal allocated an unconfigured pointer section: %+v", cfg.Server)
+	}
+}
+
+type unmarshalSlicePointerEmbedConfig struct {
+	Servers []UnmarshalPointerEmbedMiddle `mapstructure:"servers"`
+}
+
+func TestUnmarshalRejectsPointerEmbedInSliceElement(t *testing.T) {
+	isolate(t)
+
+	l := New("app", WithArgs())
+	if err := l.Load(); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	var cfg unmarshalSlicePointerEmbedConfig
+	err := l.Unmarshal(&cfg)
+	if err == nil || !strings.Contains(err.Error(), "anonymous pointer embed") {
+		t.Fatalf("Unmarshal error = %v, want anonymous pointer embed error", err)
+	}
+}
+
 func TestUnmarshalRejectsUnexportedSquashPointer(t *testing.T) {
 	type embed struct {
 		Addr string `mapstructure:"addr"`
