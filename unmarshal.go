@@ -145,6 +145,13 @@ func checkUnmarshalTargetType(typ reflect.Type, path map[reflect.Type]bool, comp
 			if skip {
 				continue
 			}
+			if squash && field.Type.Kind() == reflect.Interface {
+				return fmt.Errorf("config: cannot unmarshal into squashed interface field %q of type %s; use a concrete struct", field.Name, field.Type)
+			}
+			if field.IsExported() && field.Anonymous && field.Type.Kind() == reflect.Struct &&
+				field.Type != timeType && !squash {
+				return fmt.Errorf("config: cannot unmarshal anonymous embed %q with an explicit mapstructure name; use a named field or mapstructure:\",squash\"", field.Name)
+			}
 			if composite && field.Anonymous && field.Type.Kind() == reflect.Pointer &&
 				field.Type.Elem().Kind() == reflect.Struct && field.Type.Elem() != timeType {
 				if _, tagged := field.Tag.Lookup("mapstructure"); !tagged {
@@ -422,6 +429,12 @@ func allocateSquashedEmbeds(target reflect.Value, settings map[string]any, path 
 
 		child, ok := settings[name].(map[string]any)
 		if !ok || len(child) == 0 {
+			continue
+		}
+		if field.Anonymous && field.Type.Kind() == reflect.Pointer {
+			// mapstructure sees a nil anonymous pointer with an explicit name as
+			// a named field and allocates it itself. Pre-allocating it would make
+			// mapstructure squash it and ignore the named child settings.
 			continue
 		}
 		fieldType := field.Type

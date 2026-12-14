@@ -752,3 +752,39 @@ func TestRegisterSkipsSensitiveFields(t *testing.T) {
 		}
 	})
 }
+
+type registerTaggedSensitiveConfig struct {
+	Pwd  string `mapstructure:"password"`
+	Val  string `flag:"db-password"`
+	Name string `mapstructure:"name"`
+}
+
+func TestRegisterSkipsSensitiveTagNames(t *testing.T) {
+	cfg := registerTaggedSensitiveConfig{ //nolint:gosec // test fixtures, not real credentials
+		Pwd:  "REAL-PASSWORD-DEFAULT",
+		Val:  "REAL-TAGFLAG-DEFAULT",
+		Name: "visible",
+	}
+
+	isolate(t)
+	l := New("app", WithArgs())
+	if err := l.Register(&cfg); err != nil {
+		t.Fatalf("Register: %v", err)
+	}
+
+	for _, flag := range []string{"password", "db-password", "val"} {
+		if l.FlagSet().Lookup(flag) != nil {
+			t.Errorf("flag --%s registered for a sensitive key or flag name", flag)
+		}
+	}
+	if l.FlagSet().Lookup("name") == nil {
+		t.Error("flag --name was not registered")
+	}
+
+	usages := l.FlagSet().FlagUsages()
+	for _, secret := range []string{"REAL-PASSWORD-DEFAULT", "REAL-TAGFLAG-DEFAULT"} {
+		if strings.Contains(usages, secret) {
+			t.Errorf("flag help leaks a secret default: %q", secret)
+		}
+	}
+}
