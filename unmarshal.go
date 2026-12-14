@@ -41,6 +41,10 @@ func (l *Loader) Unmarshal(target any) error {
 	decoder, err := mapstructure.NewDecoder(&mapstructure.DecoderConfig{
 		Result:           target,
 		WeaklyTypedInput: true,
+		// Flatten untagged anonymous embedded structs. Registration and Get
+		// already treat their fields as top-level settings, so without Squash
+		// Unmarshal would silently leave them at their zero values.
+		Squash: true,
 		DecodeHook: mapstructure.ComposeDecodeHookFunc(
 			strictDurationHookFunc(),
 			mapstructure.StringToTimeDurationHookFunc(),
