@@ -41,6 +41,32 @@ type testConfig struct {
 	hidden   string
 }
 
+func TestUnmarshalSquashesAnonymousEmbeddedStruct(t *testing.T) {
+	type EmbeddedRegion struct {
+		Region string `mapstructure:"region"`
+	}
+	type embeddedConfig struct {
+		EmbeddedRegion
+	}
+
+	dir := isolate(t)
+	writeConfig(t, dir, "config.toml", `region = "file-region"`)
+	t.Setenv("APP_REGION", "env-region")
+
+	l := New("app", WithArgs())
+	if err := l.Load(); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	cfg := embeddedConfig{}
+	if err := l.Unmarshal(&cfg); err != nil {
+		t.Fatalf("Unmarshal: %v", err)
+	}
+	if cfg.Region != "env-region" {
+		t.Fatalf("Region = %q, want the environment value", cfg.Region)
+	}
+}
+
 func TestUnmarshalBindsEnvironmentWithoutDefaults(t *testing.T) {
 	dir := isolate(t)
 	writeConfig(t, dir, "config.toml", `
