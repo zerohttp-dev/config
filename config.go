@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -611,16 +612,81 @@ func isTableValue(value any) bool {
 func displayPath(path string) string {
 	path = pathUserinfoPattern.ReplaceAllString(path, "${1}xxxxx@")
 	path = pathDSNPattern.ReplaceAllString(path, "${1}:xxxxx@")
-	return pathQuerySecretPattern.ReplaceAllString(path, "${1}xxxxx")
+	return redactPathQuery(path)
 }
 
 var (
-	pathUserinfoPattern    = regexp.MustCompile(`(?i)^([a-z][a-z0-9+.-]*://)([^/\s]*)@`)
-	pathDSNPattern         = regexp.MustCompile(`^([^/:\s]+):([^@/\s]+)@`)
-	pathQuerySecretPattern = regexp.MustCompile(
-		`(?i)([?&](?:password|passwd|secret|token|access[_-]?token|refresh[_-]?token|client[_-]?secret|api[_-]?key|apikey|credential|credentials|sig|signature)=)[^&#\s]*`,
-	)
+	pathUserinfoPattern = regexp.MustCompile(`(?i)([a-z][a-z0-9+.-]*://)([^/\s]*)@`)
+	pathDSNPattern      = regexp.MustCompile(`^([^/:\s]+):([^@/\s]+)@`)
 )
+
+// redactPathQuery masks values of sensitive query parameters. It preserves the
+// key spelling and separators, and treats both ampersand and semicolon as
+// separators so compound keys, percent-encoded keys, and array spellings are
+// recognized.
+func redactPathQuery(path string) string {
+	question := strings.IndexByte(path, '?')
+	if question < 0 {
+		return path
+	}
+
+	var b strings.Builder
+	b.Grow(len(path))
+	b.WriteString(path[:question+1])
+
+	query := path[question+1:]
+	for query != "" {
+		segment := query
+		separator := ""
+		if end := strings.IndexAny(query, "&;"); end >= 0 {
+			segment = query[:end]
+			separator = query[end : end+1]
+			query = query[end+1:]
+		} else {
+			query = ""
+		}
+
+		key, value, ok := strings.Cut(segment, "=")
+		if !ok || !sensitivePathQueryKey(key) {
+			b.WriteString(segment)
+			b.WriteString(separator)
+			continue
+		}
+
+		b.WriteString(key)
+		b.WriteByte('=')
+		b.WriteString("xxxxx")
+		if fragment := strings.IndexByte(value, '#'); fragment >= 0 {
+			b.WriteString(value[fragment:])
+		}
+		b.WriteString(separator)
+	}
+	return b.String()
+}
+
+// sensitivePathQueryKey reports whether a query parameter may hold a credential.
+// The key is percent-decoded and split on bracket, dot, underscore, and hyphen
+// boundaries so compound and array spellings are recognized.
+func sensitivePathQueryKey(key string) bool {
+	if decoded, err := url.QueryUnescape(key); err == nil {
+		key = decoded
+	}
+	if isSensitiveFieldName(key) {
+		return true
+	}
+	for _, part := range strings.FieldsFunc(key, func(r rune) bool {
+		return r == '[' || r == ']' || r == '.' || r == '_' || r == '-'
+	}) {
+		if isSensitiveFieldName(part) {
+			return true
+		}
+		switch strings.ToLower(part) {
+		case "pwd", "pass", "auth", "sig", "signature":
+			return true
+		}
+	}
+	return false
+}
 
 // redactPathError replaces path with its redacted form in the error message
 // while keeping the original error available to errors.Is and errors.As.

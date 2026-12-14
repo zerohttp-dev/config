@@ -1188,3 +1188,60 @@ func TestUnmarshalTaggedAnonymousPointerEmbedMatchesGet(t *testing.T) {
 		t.Fatalf("Get(inner.region) = %q, %v, want eu", got, err)
 	}
 }
+
+type UnmarshalSkippedSquashAncestor struct {
+	Inner any `mapstructure:",squash"`
+}
+
+func TestUnmarshalRejectsDashSquashTag(t *testing.T) {
+	isolate(t)
+
+	l := New("app", WithArgs())
+	if err := l.Load(); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	var cfg struct {
+		Inner any `mapstructure:"-,squash"`
+	}
+	cfg.Inner = struct{ Region string }{Region: "preset"}
+	err := l.Unmarshal(&cfg)
+	if err == nil || !strings.Contains(err.Error(), `combine "-" and "squash"`) {
+		t.Fatalf("Unmarshal error = %v, want dash and squash rejection", err)
+	}
+}
+
+func TestUnmarshalRejectsSkippedAnonymousSquashAncestor(t *testing.T) {
+	isolate(t)
+
+	l := New("app", WithArgs())
+	if err := l.Load(); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	var cfg struct {
+		UnmarshalSkippedSquashAncestor `mapstructure:"-"`
+	}
+	cfg.Inner = struct{ Region string }{Region: "preset"}
+	err := l.Unmarshal(&cfg)
+	if err == nil || !strings.Contains(err.Error(), `tagged "-"`) {
+		t.Fatalf("Unmarshal error = %v, want anonymous dash rejection", err)
+	}
+}
+
+func TestUnmarshalRejectsSkippedAnonymousPointerEmbed(t *testing.T) {
+	isolate(t)
+
+	l := New("app", WithArgs())
+	if err := l.Load(); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	var cfg struct {
+		*UnmarshalSkippedSquashAncestor `mapstructure:"-"`
+	}
+	err := l.Unmarshal(&cfg)
+	if err == nil || !strings.Contains(err.Error(), `tagged "-"`) {
+		t.Fatalf("Unmarshal error = %v, want anonymous dash rejection", err)
+	}
+}
