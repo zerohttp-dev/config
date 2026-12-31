@@ -767,9 +767,7 @@ type registerNonSecretSensitiveNamesConfig struct {
 }
 
 func TestRegisterKeepsFlagsForNonSecretSensitiveNames(t *testing.T) {
-	cfg := registerNonSecretSensitiveNamesConfig{
-		APIKey: "api-key-value", //nolint:gosec // test fixture, not a real credential
-	}
+	cfg := registerNonSecretSensitiveNamesConfig{}
 
 	isolate(t)
 	l := New("app", WithArgs())
