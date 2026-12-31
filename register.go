@@ -26,13 +26,16 @@ var durationType = reflect.TypeFor[time.Duration]()
 // contributes its default. On a nested struct, `flag:"-"` skips flags for the
 // whole subtree. Nil pointers are traversed using zero values.
 //
-// Fields whose names look sensitive (containing secret, password, passwd,
-// token, credential, apikey, accesskey, privatekey, signingkey, clientkey,
-// hmac, dsn, or databaseurl, or ending in key) never get a flag, so their
-// defaults do not appear in --help or in argv. A string default that parses as
-// a URL with userinfo is also treated as sensitive. Use an environment variable
-// for those values, and add `flag:"-"` to make the intent explicit. The default
-// is still registered and applied.
+// Fields whose types can hold a secret (strings, collections, structs, and
+// pointers to them) and whose names look sensitive (containing secret,
+// password, passwd, token, credential, apikey, accesskey, privatekey,
+// signingkey, clientkey, hmac, dsn, or databaseurl, or ending in key) never
+// get a flag, so their defaults do not appear in --help or in argv. Booleans,
+// numbers, and durations keep their flags even when their names match, so
+// flags such as allow-non-production-key are not suppressed. A string default
+// that parses as a URL with userinfo is also treated as sensitive. Use an
+// environment variable for secret values, and add `flag:"-"` to make the intent
+// explicit. The default is still registered and applied.
 //
 // Recursive struct types cannot be enumerated and are rejected with an error.
 //
@@ -84,13 +87,13 @@ func (l *Loader) registerStruct(rt reflect.Type, rv reflect.Value, prefix string
 			}
 		}
 
+		ft, fv := derefTypeValue(field.Type, rv.FieldByIndex(field.Index))
+
 		allowFlags := registerFlags
-		if field.Tag.Get("flag") == "-" || isSensitiveFieldName(field.Name) ||
-			isSensitiveFieldName(name) || isSensitiveFlagName(field, key) {
+		if field.Tag.Get("flag") == "-" ||
+			(canHoldSecret(ft) && (isSensitiveFieldName(field.Name) || isSensitiveFieldName(name) || isSensitiveFlagName(field, key))) {
 			allowFlags = false
 		}
-
-		ft, fv := derefTypeValue(field.Type, rv.FieldByIndex(field.Index))
 
 		switch {
 		case ft.Kind() == reflect.Struct && ft != timeType:
@@ -323,6 +326,21 @@ var sensitiveFieldParts = []string{
 	"hmac",
 	"dsn",
 	"databaseurl",
+}
+
+// canHoldSecret reports whether a field of type t can carry a credential.
+// Boolean, numeric, and duration fields cannot, so name-based suppression
+// does not hide their flags.
+func canHoldSecret(t reflect.Type) bool {
+	for t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	switch t.Kind() {
+	case reflect.String, reflect.Slice, reflect.Array, reflect.Map, reflect.Struct, reflect.Interface:
+		return true
+	default:
+		return false
+	}
 }
 
 func isSensitiveFieldName(name string) bool {
