@@ -759,6 +759,32 @@ type registerTaggedSensitiveConfig struct {
 	Name string `mapstructure:"name"`
 }
 
+type registerNonSecretSensitiveNamesConfig struct {
+	AllowNonProductionKey bool          `mapstructure:"allow_non_production_key"`
+	TokenTTL              time.Duration `mapstructure:"token_ttl"`
+	PasswordMask          bool          `mapstructure:"password_mask"`
+	APIKey                string        `mapstructure:"api_key"`
+}
+
+func TestRegisterKeepsFlagsForNonSecretSensitiveNames(t *testing.T) {
+	cfg := registerNonSecretSensitiveNamesConfig{}
+
+	isolate(t)
+	l := New("app", WithArgs())
+	if err := l.Register(&cfg); err != nil {
+		t.Fatalf("Register: %v", err)
+	}
+
+	for _, flag := range []string{"allow-non-production-key", "token-ttl", "password-mask"} {
+		if l.FlagSet().Lookup(flag) == nil {
+			t.Errorf("flag --%s was not registered for a non-secret field", flag)
+		}
+	}
+	if l.FlagSet().Lookup("api-key") != nil {
+		t.Error("flag --api-key registered for a string field")
+	}
+}
+
 func TestRegisterSkipsSensitiveTagNames(t *testing.T) {
 	cfg := registerTaggedSensitiveConfig{ //nolint:gosec // test fixtures, not real credentials
 		Pwd:  "REAL-PASSWORD-DEFAULT",
